@@ -29,6 +29,16 @@ python -m http.server 8787 --directory .
 
 Далі відкрий `http://localhost:8787`.
 
+Смоук-перевірка (Chromium через Playwright, 375×812, обидві теми, ввід
+ваги вигаданим числом):
+
+```bash
+node tools/smoke.mjs
+```
+
+Без `package.json`: Playwright береться з середовища. Знімки екранів
+лягають у тимчасову папку, шлях друкується в кінці.
+
 На `localhost` service worker навмисно не кешує — інакше правиш CSS,
 оновлюєш сторінку й бачиш стару версію.
 
