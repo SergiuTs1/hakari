@@ -1,7 +1,7 @@
 Роль: Lead. Ранковий брифінг для власника (07:30, Europe/Warsaw).
 
-0. Візьми `ops/`, `STATUS.md` і `reports/` з гілки `agent/journal`
-   (якщо є), свої зміни комітиш туди ж.
+0. Свої зміни в `ops/`, `STATUS.md` і `reports/` пушиш прямо в `main`
+   (D-005).
 1. Прочитай CLAUDE.md, усі `ops/*`, нічні звіти Builder і Critic,
    `ops/METRICS.md`. Перевір відкриті PR і що змерджено за добу.
 2. Онови таблицю в METRICS.md фактами з GitHub (PR, вердикти, мерджі,
