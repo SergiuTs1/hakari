@@ -402,6 +402,13 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .act small.is-kin { color: var(--kin); }
 
 .field { display: flex; justify-content: space-between; align-items: baseline; padding: 15px 0; border-bottom: 1px solid var(--hairline); gap: 16px; }
+/* речення, а не число: поле на всю ширину під підписом */
+.field--why { flex-direction: column; align-items: stretch; gap: 8px; }
+.field--why textarea {
+  font: inherit; background: none; border: 0; outline: none; color: var(--fg);
+  width: 100%; padding: 0; border-radius: 0; resize: none; -webkit-appearance: none;
+}
+.field--why textarea::placeholder { color: var(--fg-dim); }
 .field input {
   font: inherit; font-variant-numeric: tabular-nums; text-align: right;
   background: none; border: 0; outline: none; color: var(--fg);
@@ -595,6 +602,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 .okaeri { text-align: center; padding: 40px 0 var(--stack-lg); }
 .okaeri__word { font-family: var(--f-serif); font-size: 25px; display: block; margin-bottom: 18px; }
 .okaeri__text { color: var(--fg-dim); font-size: 14px; line-height: 1.85; }
+/* власні слова — тим самим засічковим, що й «з поверненням», без лапок і рамок */
+.okaeri__why { font-family: var(--f-serif); font-style: italic; color: var(--fg); font-size: 16px; line-height: 1.6; margin: 26px auto 0; max-width: 30ch; }
 
 /* ─────────────────────────  обміри: ритм і печатка  ───────────────────────── */
 
