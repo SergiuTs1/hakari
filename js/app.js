@@ -16,7 +16,7 @@ const $ = id => document.getElementById(id);
 
 /* Версія коду. Піднімати разом з CACHE у sw.js — показується внизу «записи»,
    щоб з телефону було видно, що саме зараз працює. */
-const VERSION = 24;
+const VERSION = 25;
 
 /* стан у пам'яті: усе перемальовуємо з нього, щоб не смикати базу */
 const state = {
@@ -233,6 +233,12 @@ function renderToday() {
     ok.hidden = false;
     $('okaeri-text').innerHTML =
       `минуло ${gap} ${plural(gap, 'день', 'дні', 'днів')}.<br>нічого не загубилось — просто зважся.`;
+    /* Власні слова «навіщо я почав» — тільки тут, у день повернення: саме
+       тоді вирішується, чи лишитись. У звичайні дні їх на екрані немає,
+       а порожнє поле нічого не просить. textContent — це текст людини. */
+    const why = $('okaeri-why');
+    why.textContent = state.profile.why || '';
+    why.hidden = !state.profile.why;
     $('enso-wrap').hidden = true;
   } else {
     ok.hidden = true;
@@ -565,6 +571,17 @@ function bindLog() {
     renderAll();
   });
 
+  /* «навіщо я почав» — по change, як решта профілю. Порожнє стирає. */
+  $('p-why').addEventListener('change', async () => {
+    const v = $('p-why').value.replace(/\s+/g, ' ').trim().slice(0, 200) || null;
+    if (v === (state.profile.why ?? null)) return;
+    state.profile = { ...state.profile, why: v };
+    await db.setProfile({ why: v });
+    renderToday();                       // речення живе на екрані «з поверненням»
+    renderLog();
+    toast('збережено');
+  });
+
   /* Обміри зберігаються так само, як профіль: по change, без кнопки.
      Тижневий ввід і так рідкий — не додаємо до нього ще один тап. */
   bindMeasure('m-neck', 'neck', 20, 70);
@@ -706,6 +723,8 @@ function renderLog() {
   }
 
   $('p-height').value = state.profile.height ?? '';
+  if (document.activeElement !== $('p-why')) $('p-why').value = state.profile.why ?? '';
+  $('p-why-label').textContent = state.profile.sex === 'f' ? 'навіщо я почала' : 'навіщо я почав';
 
   for (const b of $('p-sex').children) {
     b.setAttribute('aria-checked', String(b.dataset.sex === state.profile.sex));

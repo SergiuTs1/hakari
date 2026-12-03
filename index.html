@@ -37,6 +37,7 @@
   <div class="okaeri" id="okaeri" hidden>
     <span class="okaeri__word">з поверненням</span>
     <p class="okaeri__text" id="okaeri-text"></p>
+    <p class="okaeri__why" id="okaeri-why" hidden></p>
   </div>
 
   <div class="enso-wrap" id="enso-wrap">
@@ -287,6 +288,13 @@
         <button role="radio" data-sex="m" aria-checked="false">чол.</button>
         <button role="radio" data-sex="f" aria-checked="false">жін.</button>
       </div>
+    </div>
+    <!-- Необов'язкове. Живе тут, а не на «сьогодні»: показується тільки
+         на екрані «з поверненням», і порожнє поле ніде нічого не просить. -->
+    <div class="field field--why">
+      <label for="p-why" id="p-why-label">навіщо я почав</label>
+      <textarea id="p-why" rows="2" maxlength="200" autocomplete="off"
+                placeholder="одне речення — для дня, коли захочеться кинути"></textarea>
     </div>
   </details>
 

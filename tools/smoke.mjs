@@ -39,6 +39,65 @@ try {
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TEST_WEIGHT = '77.7';                  // вигадане число, живе тільки в браузері тесту
 const SCREENS = ['today', 'trend', 'log'];
+const TEST_WHY = 'щоб легко підніматись сходами';   // вигадане речення для B-006
+
+/* Локальна дата N днів тому — так само, як toISO() у calc.js. */
+function isoAgo(n) {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/* Пише запис у сховище IndexedDB застосунку (база вже створена app.js). */
+const putRecord = (page, store, rec) => page.evaluate(([store, rec]) => new Promise((ok, no) => {
+  const req = indexedDB.open('hakari');
+  req.onerror = () => no(req.error);
+  req.onsuccess = () => {
+    const tx = req.result.transaction(store, 'readwrite');
+    tx.objectStore(store).put(rec);
+    tx.oncomplete = () => { req.result.close(); ok(); };
+    tx.onerror = () => no(tx.error);
+  };
+}), [store, rec]);
+
+/* Екран «з поверненням» (B-006): без речення, з реченням, і що речення
+   лежить у бекапі, а старий бекап без поля його не стирає. */
+async function checkReturn(page, scheme) {
+  await putRecord(page, 'daily', { date: isoAgo(10), weight: 80 });   // вигадане, перерва 10 днів
+  await page.reload({ waitUntil: 'networkidle' });
+
+  const okaeri = await page.locator('#okaeri').isVisible();
+  okaeri ? pass('після 10 днів перерви видно «з поверненням»') : fail('екрана «з поверненням» немає');
+  (await page.locator('#okaeri-why').isVisible())
+    ? fail('порожнє «навіщо я почав» усе одно видно') : pass('без речення екран повернення як раніше');
+
+  await page.click('#nav [data-screen="log"]');
+  await page.locator('#fold-profile').evaluate(el => { el.open = true; });
+  await page.fill('#p-why', TEST_WHY);
+  await page.locator('#p-why').blur();
+  await page.waitForTimeout(300);
+  await page.click('#nav [data-screen="today"]');
+  await page.waitForTimeout(300);
+
+  const why = page.locator('#okaeri-why');
+  (await why.isVisible()) && (await why.textContent()) === TEST_WHY
+    ? pass('речення стоїть під «з поверненням»') : fail('речення на екрані повернення не з\'явилось');
+  await page.screenshot({ path: join(shots, `${scheme}-return-why.png`), fullPage: true });
+
+  const result = await page.evaluate(async (why) => {
+    const db = await import('/js/db.js');
+    const exported = await db.exportAll();
+    // бекап зразка до B-006: профіль без поля why
+    await db.importAll({ app: 'hakari', version: 3, profile: { height: null, sex: null, startDate: null, reminder: '07:30' },
+                         daily: [], weekly: [], photos: [] });
+    const after = await db.getProfile();
+    return { inBackup: exported.profile.why, afterOld: after.why };
+  }, TEST_WHY);
+  result.inBackup === TEST_WHY ? pass('речення йде в бекап') : fail(`у бекапі why = ${result.inBackup}`);
+  result.afterOld === TEST_WHY
+    ? pass('старий бекап без поля імпортується і речення не стирає')
+    : fail(`після старого бекапу why = ${result.afterOld}`);
+}
 
 function freePort() {
   return new Promise((ok, fail) => {
@@ -118,6 +177,21 @@ try {
       await page.screenshot({ path: join(shots, 'light-today-saved.png'), fullPage: true });
     }
     await ctx.close();
+
+    /* окремий контекст — чиста база, щоб сьогоднішнє зважування не закрило перерву */
+    const ctx2 = await browser.newContext({ viewport: { width: 375, height: 812 }, colorScheme: scheme });
+    const page2 = await ctx2.newPage();
+    page2.on('pageerror', e => fail(`помилка сторінки: ${e.message}`));
+    page2.on('console', m => { if (m.type() === 'error') fail(`помилка в консолі: ${m.text()}`); });
+    await page2.goto(url, { waitUntil: 'networkidle' });
+    await checkReturn(page2, scheme);
+
+    /* у звичайний день (є сьогоднішнє зважування) речення немає */
+    await putRecord(page2, 'daily', { date: isoAgo(0), weight: 80 });
+    await page2.reload({ waitUntil: 'networkidle' });
+    (await page2.locator('#okaeri-why').isVisible())
+      ? fail('речення видно у звичайний день') : pass('у звичайний день речення немає');
+    await ctx2.close();
   }
 } catch (e) {
   fail(`перевірка обірвалась: ${e.message}`);
