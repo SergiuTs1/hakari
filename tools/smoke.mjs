@@ -99,6 +99,51 @@ async function checkReturn(page, scheme) {
     : fail(`після старого бекапу why = ${result.afterOld}`);
 }
 
+/* Бекап (B-012): позначка «збережено» — тільки після успішного share().
+   Аркуш «Поділитись» підмінено: спершу його закривають (AbortError), потім
+   ділиться успішно. Справжній аркуш iOS у Chromium не відтворити. */
+async function checkBackup(browser, url, scheme) {
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, colorScheme: scheme });
+  await ctx.addInitScript(() => {
+    window.__shareCalls = [];
+    window.__shareMode = 'abort';
+    navigator.canShare = d => !!(d && d.files && d.files.length);
+    navigator.share = async d => {
+      window.__shareCalls.push(d.files.map(f => f.name));
+      if (window.__shareMode === 'abort') throw new DOMException('closed', 'AbortError');
+    };
+  });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => fail(`помилка сторінки: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error') fail(`помилка в консолі: ${m.text()}`); });
+  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.click('#nav [data-screen="log"]');
+
+  const lastBackup = () => page.evaluate(async () => (await import('/js/db.js')).meta.get('lastBackup', null));
+  const age = () => page.locator('#backup-age').textContent();
+
+  await page.click('#export');
+  await page.waitForTimeout(400);
+  const calls = await page.evaluate(() => window.__shareCalls);
+  calls.length === 1 && /^hakari-\d{4}-\d{2}-\d{2}\.json$/.test(calls[0][0])
+    ? pass('бекап іде через аркуш «Поділитись» файлом hakari-<дата>.json')
+    : fail(`share викликано не так: ${JSON.stringify(calls)}`);
+  (await lastBackup()) === null && (await age()) === 'ніколи не зберігалась'
+    ? pass('аркуш закрили — позначки бекапу немає')
+    : fail(`після закритого аркуша lastBackup = ${await lastBackup()}, підпис «${await age()}»`);
+  const toastText = (await page.locator('#toast').textContent()).trim();
+  toastText === '' ? pass('аркуш закрили — без тосту') : fail(`після закритого аркуша тост «${toastText}»`);
+
+  await page.evaluate(() => { window.__shareMode = 'ok'; });
+  await page.click('#export');
+  await page.waitForTimeout(400);
+  (await lastBackup()) === isoAgo(0) && (await age()) === 'сьогодні'
+    ? pass('поділились — позначка «сьогодні»')
+    : fail(`після успішного share lastBackup = ${await lastBackup()}, підпис «${await age()}»`);
+  await page.screenshot({ path: join(shots, `${scheme}-backup.png`), fullPage: true });
+  await ctx.close();
+}
+
 function freePort() {
   return new Promise((ok, fail) => {
     const s = createServer();
@@ -192,6 +237,8 @@ try {
     (await page2.locator('#okaeri-why').isVisible())
       ? fail('речення видно у звичайний день') : pass('у звичайний день речення немає');
     await ctx2.close();
+
+    await checkBackup(browser, url, scheme);
   }
 } catch (e) {
   fail(`перевірка обірвалась: ${e.message}`);
