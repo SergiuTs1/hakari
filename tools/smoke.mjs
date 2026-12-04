@@ -48,6 +48,11 @@ function isoAgo(n) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/* «Схований» — це атрибут `hidden` на самому вузлі чи на предку, а не
+   `isVisible()`: порожній елемент Playwright і так вважає невидимим, тож
+   злам `el.hidden = false` на порожньому вузлі `isVisible()` не ловить. */
+const isHidden = loc => loc.evaluate(el => el.closest('[hidden]') !== null);
+
 /* Пише запис у сховище IndexedDB застосунку (база вже створена app.js). */
 const putRecord = (page, store, rec) => page.evaluate(([store, rec]) => new Promise((ok, no) => {
   const req = indexedDB.open('hakari');
@@ -68,8 +73,8 @@ async function checkReturn(page, scheme) {
 
   const okaeri = await page.locator('#okaeri').isVisible();
   okaeri ? pass('після 10 днів перерви видно «з поверненням»') : fail('екрана «з поверненням» немає');
-  (await page.locator('#okaeri-why').isVisible())
-    ? fail('порожнє «навіщо я почав» усе одно видно') : pass('без речення екран повернення як раніше');
+  (await isHidden(page.locator('#okaeri-why')))
+    ? pass('без речення екран повернення як раніше') : fail('порожнє «навіщо я почав» не сховане атрибутом hidden');
 
   await page.click('#nav [data-screen="log"]');
   await page.locator('#fold-profile').evaluate(el => { el.open = true; });
@@ -189,8 +194,8 @@ try {
     /* у звичайний день (є сьогоднішнє зважування) речення немає */
     await putRecord(page2, 'daily', { date: isoAgo(0), weight: 80 });
     await page2.reload({ waitUntil: 'networkidle' });
-    (await page2.locator('#okaeri-why').isVisible())
-      ? fail('речення видно у звичайний день') : pass('у звичайний день речення немає');
+    (await isHidden(page2.locator('#okaeri-why')))
+      ? pass('у звичайний день речення немає') : fail('у звичайний день речення не сховане');
     await ctx2.close();
   }
 } catch (e) {
