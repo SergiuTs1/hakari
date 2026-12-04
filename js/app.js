@@ -16,7 +16,7 @@ const $ = id => document.getElementById(id);
 
 /* Версія коду. Піднімати разом з CACHE у sw.js — показується внизу «записи»,
    щоб з телефону було видно, що саме зараз працює. */
-const VERSION = 25;
+const VERSION = 26;
 
 /* стан у пам'яті: усе перемальовуємо з нього, щоб не смикати базу */
 const state = {
@@ -987,16 +987,38 @@ async function renderBackupAge() {
 
 async function doExport() {
   const data = await db.exportAll();
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
+  const name = `hakari-${todayISO()}.json`;
+  const json = JSON.stringify(data, null, 2);
+
+  /* Дані живуть тільки на телефоні, тому позначка «збережено» мусить бути
+     правдою. Через аркуш «Поділитись» видно, чи файл кудись пішов: позначку
+     ставимо лише після успішного share(). Закрив аркуш (AbortError) — ні
+     позначки, ні тосту: це не помилка, просто не зараз. */
+  const file = new File([json], name, { type: 'application/json' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      await markBackup();
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      /* інша відмова (напр. NotAllowedError, якщо жест «вистиг», поки
+         збирались дані) — падаємо на звичайне завантаження нижче */
+    }
+  }
+
+  const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = `hakari-${todayISO()}.json`;
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  await markBackup();
+}
 
+async function markBackup() {
   await db.meta.set('lastBackup', todayISO());
   renderBackupAge();
   toast('копію збережено');
