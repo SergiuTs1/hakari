@@ -19,8 +19,9 @@ import {
   ALPHA, buildSeries, rateKgPerWeek, isTooFast, lossPctPerWeek,
   bodyFatPct, buildFatSeries, fatRatePerMonth, FAT_ALPHA,
   consistency, recentMap, marksTally, totalWeighins, usualWeekday,
-  fmtSigned, monthBack, monthAgoPoint, MONTH_DAYS, MONTH_MAX_DAYS,
+  fmtSigned,
 } from '../js/calc.js';
+import { monthBack, monthAgoPoint, MONTH_DAYS, MONTH_MAX_DAYS } from '../js/calc.js';
 
 const near = (a, b, eps, msg) =>
   assert.ok(Math.abs(a - b) <= eps, `${msg ?? ''} очікувалось ${b} ± ${eps}, вийшло ${a}`);

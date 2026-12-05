@@ -5,9 +5,10 @@ import {
   todayISO, fmtShort, fmtKg, fmtSigned, fmtPct, daysBetween, addDays,
   buildSeries, rateKgPerWeek, consistency, recentMap, daysSinceLast, marksTally, totalWeighins,
   lossPctPerWeek, isTooFast, buildFatSeries, fatRatePerMonth,
-  isRecomposition, usualWeekday, previousMeasure, monthBack,
+  isRecomposition, usualWeekday, previousMeasure,
   CONSISTENCY_GOAL, FAST_LOSS_PCT, MEASURE_STALE_DAYS,
 } from './calc.js';
+import { monthBack } from './calc.js';
 import { renderChart, renderEnso, playChart } from './chart.js';
 import { currentKou } from './kou.js';
 import { photoTakenDate } from './exif.js';
