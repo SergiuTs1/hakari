@@ -89,6 +89,27 @@ export function rateKgPerWeek(series, days = 21) {
   return s == null ? null : s * 7;   // кг за день → кг за тиждень
 }
 
+/* ── смуга «рівно» ────────────────────────────────────────────
+ * На справжньому плато з щоденним шумом ваги ±0.5 кг темп за 21 день
+ * ходить у межах приблизно ±0.1 кг/тиж (прогін на вигаданих даних,
+ * аудит 2026-12-02). Зі смугою ±0.05 приблизно один день з п'яти
+ * показував «+0.07 кг за тиждень» — ніби набір — саме тоді, коли вага
+ * стоїть і найбільше хочеться кинути (D-008). Усередині смуги напрямок
+ * — це шум, тому знак не показуємо.
+ */
+
+export const FLAT_RATE_KG = 0.1;
+
+export function isFlatRate(rate) {
+  return rate != null && Math.abs(rate) < FLAT_RATE_KG;
+}
+
+/** Темп для показу: у смузі «рівно» — без знака. */
+export function fmtRate(rate, digits = 2) {
+  if (rate == null || Number.isNaN(rate)) return '—';
+  return isFlatRate(rate) ? Math.abs(rate).toFixed(digits) : fmtSigned(rate, digits);
+}
+
 /** Точки за останні `days` днів, рахуючи від найновішої точки. */
 function lastWindow(points, days) {
   if (!points.length) return [];

@@ -4,7 +4,7 @@ import * as db from './db.js';
 import {
   todayISO, fmtShort, fmtKg, fmtSigned, fmtPct, daysBetween, addDays,
   buildSeries, rateKgPerWeek, consistency, recentMap, daysSinceLast, marksTally, totalWeighins,
-  lossPctPerWeek, isTooFast, buildFatSeries, fatRatePerMonth,
+  lossPctPerWeek, isTooFast, isFlatRate, fmtRate, buildFatSeries, fatRatePerMonth,
   isRecomposition, usualWeekday, previousMeasure,
   CONSISTENCY_GOAL, FAST_LOSS_PCT, MEASURE_STALE_DAYS,
 } from './calc.js';
@@ -16,7 +16,7 @@ const $ = id => document.getElementById(id);
 
 /* Версія коду. Піднімати разом з CACHE у sw.js — показується внизу «записи»,
    щоб з телефону було видно, що саме зараз працює. */
-const VERSION = 26;
+const VERSION = 27;
 
 /* стан у пам'яті: усе перемальовуємо з нього, щоб не смикати базу */
 const state = {
@@ -205,8 +205,8 @@ function renderToday() {
     deltaEl.textContent = state.entries.length ? 'тренд збирається' : 'перше зважування — і почнеться';
   } else {
     const warn = last && isTooFast(rate, last.trend);
-    const cls = warn ? 'is-warn' : Math.abs(rate) < 0.05 ? 'is-flat' : '';
-    deltaEl.innerHTML = `<b class="${cls}">${fmtSigned(rate)}</b> кг за тиждень`;
+    const cls = warn ? 'is-warn' : isFlatRate(rate) ? 'is-flat' : '';
+    deltaEl.innerHTML = `<b class="${cls}">${fmtRate(rate)}</b> кг за тиждень`;
   }
 
   /* ── відсоток жиру ──
@@ -486,7 +486,7 @@ function renderWeightTrend() {
   $('k-total').textContent = `${fmtSigned(total, 1)} кг`;
   $('k-total').className = 'kv__v' + (total < -0.2 ? '' : ' is-dim');
 
-  $('k-rate').textContent = rate == null ? '—' : `${fmtSigned(rate)} кг / тиж`;
+  $('k-rate').textContent = rate == null ? '—' : `${fmtRate(rate)} кг / тиж`;
   $('k-rate').className = 'kv__v' + (isTooFast(rate, last.trend) ? ' is-warn' : '');
 
   /* нагляд за темпом: понад ~1% маси на тиждень — зона втрати м'язів */
