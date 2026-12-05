@@ -21,6 +21,7 @@ import {
   consistency, recentMap, marksTally, totalWeighins, usualWeekday,
   fmtSigned, FLAT_RATE_KG, isFlatRate, fmtRate,
 } from '../js/calc.js';
+import { monthBack, monthAgoPoint, MONTH_DAYS, MONTH_MAX_DAYS } from '../js/calc.js';
 
 const near = (a, b, eps, msg) =>
   assert.ok(Math.abs(a - b) <= eps, `${msg ?? ''} очікувалось ${b} ± ${eps}, вийшло ${a}`);
@@ -307,4 +308,75 @@ test('fmtSigned: мінус — U+2212, нуль без знака', () => {
   assert.equal(fmtSigned(-0.5), '−0.50');
   assert.equal(fmtSigned(0.25), '+0.25');
   assert.equal(fmtSigned(null), '—');
+});
+
+/* ── пройдене за місяць (B-007) ─────────────────────────────── */
+
+const T = '2026-03-31';                       // «сьогодні» для цих тестів
+const d = n => addDays(T, -n);                // дата n днів тому
+
+test('monthAgoPoint: найближча до місяця, у межах 28…42 днів', () => {
+  const pts = [{ date: d(50) }, { date: d(40) }, { date: d(30) }, { date: d(20) }, { date: d(0) }];
+  assert.equal(monthAgoPoint(pts, T).date, d(30));
+  // рівно 28 днів — уже місяць
+  assert.equal(monthAgoPoint([{ date: d(28) }, { date: d(0) }], T).date, d(28));
+  // 27 днів — ще ні
+  assert.equal(monthAgoPoint([{ date: d(27) }, { date: d(0) }], T), null);
+  // з пропуском: між 28 і 42 нічого, а 50 днів тому — вже не «місяць»
+  assert.equal(monthAgoPoint([{ date: d(50) }, { date: d(10) }, { date: d(0) }], T), null);
+  assert.equal(MONTH_DAYS, 28);
+  assert.equal(MONTH_MAX_DAYS, 42);
+});
+
+test('monthBack: порожньо й менше місяця даних → null', () => {
+  assert.equal(monthBack({}, T), null);
+  const weekly = [{ date: d(21), waist: 90 }, { date: d(0), waist: 88 }];
+  assert.equal(monthBack({ weekly }, T), null);
+});
+
+test('monthBack: талія й жир пішли вниз — обидва рядки', () => {
+  const weekly = [{ date: d(35), waist: 90 }, { date: d(28), waist: 89.8 }, { date: d(14), waist: 89 }, { date: d(0), waist: 88.5 }];
+  const fat = [{ date: d(28), trend: 22.0 }, { date: d(0), trend: 21.2 }];
+  const m = monthBack({ fat, weekly }, T);
+  assert.deepEqual(m.waist, { then: 89.8, now: 88.5, from: d(28) });
+  near(m.fat.then - m.fat.now, 0.8, 1e-9);
+  assert.equal(m.photos, null);
+});
+
+test('monthBack: рух у зворотний бік або в межах шуму — картки немає', () => {
+  const up = [{ date: d(28), waist: 88 }, { date: d(0), waist: 88.6 }];
+  assert.equal(monthBack({ weekly: up }, T), null);
+  const noise = [{ date: d(28), waist: 88 }, { date: d(0), waist: 87.6 }];   // 0.4 см < похибки стрічки
+  assert.equal(monthBack({ weekly: noise }, T), null);
+  const fatNoise = [{ date: d(28), trend: 22 }, { date: d(0), trend: 21.8 }];
+  assert.equal(monthBack({ fat: fatNoise }, T), null);
+});
+
+test('monthBack: лише покращене — талія виросла, жир пішов → тільки жир', () => {
+  const weekly = [{ date: d(28), waist: 88 }, { date: d(0), waist: 88.5 }];
+  const fat = [{ date: d(28), trend: 22 }, { date: d(0), trend: 21.5 }];
+  const m = monthBack({ fat, weekly }, T);
+  assert.equal(m.waist, null);
+  assert.ok(m.fat);
+});
+
+test('monthBack: пропуски — обмір без талії не рахується, стара остання точка — мовчимо', () => {
+  // останній обмір лише з шиєю: «зараз» для талії — попередній
+  const weekly = [{ date: d(33), waist: 90 }, { date: d(5), waist: 89 }, { date: d(0), neck: 38 }];
+  assert.deepEqual(monthBack({ weekly }, T).waist, { then: 90, now: 89, from: d(33) });
+  // остання талія 12 днів тому — не свіжа, рядка немає
+  const stale = [{ date: d(45), waist: 90 }, { date: d(12), waist: 88 }];
+  assert.equal(monthBack({ weekly: stale }, T), null);
+});
+
+test('monthBack: фото — тільки поруч із рядком, пара «місяць тому → останнє»', () => {
+  const weekly = [{ date: d(30), waist: 90 }, { date: d(0), waist: 89 }];
+  const photos = [{ id: 3, date: d(2) }, { id: 1, date: d(40) }, { id: 2, date: d(31) }];
+  assert.deepEqual(monthBack({ weekly, photos }, T).photos, { then: 2, now: 3 });
+  // фото є, а покращення немає — картки немає зовсім
+  assert.equal(monthBack({ weekly: [{ date: d(30), waist: 89 }, { date: d(0), waist: 89 }], photos }, T), null);
+  // друге фото молодше за місяць — пари немає, рядок лишається
+  const m = monthBack({ weekly, photos: [{ id: 1, date: d(10) }, { id: 2, date: d(0) }] }, T);
+  assert.equal(m.photos, null);
+  assert.ok(m.waist);
 });

@@ -8,6 +8,7 @@ import {
   isRecomposition, usualWeekday, previousMeasure,
   CONSISTENCY_GOAL, FAST_LOSS_PCT, MEASURE_STALE_DAYS,
 } from './calc.js';
+import { monthBack } from './calc.js';
 import { renderChart, renderEnso, playChart } from './chart.js';
 import { currentKou } from './kou.js';
 import { photoTakenDate } from './exif.js';
@@ -16,7 +17,7 @@ const $ = id => document.getElementById(id);
 
 /* Версія коду. Піднімати разом з CACHE у sw.js — показується внизу «записи»,
    щоб з телефону було видно, що саме зараз працює. */
-const VERSION = 27;
+const VERSION = 28;
 
 /* стан у пам'яті: усе перемальовуємо з нього, щоб не смикати базу */
 const state = {
@@ -27,6 +28,7 @@ const state = {
   range: 30,
   metric: 'kg',          // що на графіку «тренд»: 'kg' або 'fat'
   compareMode: false,
+  monthPhotos: null,    // id пари фото «місяць тому → зараз» (B-007)
   comparePick: [],
 };
 
@@ -761,8 +763,33 @@ function renderLog() {
     ? `Щоб порахувати відсоток жиру, заповни ${lacks.join(' і ')} у профілі нижче.`
     : '';
 
-  renderPhotos();
+  renderPhotos();     // разом з ним і «за місяць»: там мініатюри тих самих фото
   renderBackupAge();
+}
+
+/* Пройдене за місяць (B-007): погляд назад, не відлік. monthBack()
+   повертає null, коли за місяць не покращилось нічого, — тоді блоку
+   немає зовсім, без «на жаль» і без порожнього місця. Викликається
+   з renderPhotos(): мініатюри беруть уже створені URL фото. */
+function renderMonth() {
+  const fat = buildFatSeries(state.weekly, state.profile);
+  const m = monthBack({ fat, weekly: state.weekly, photos: state.photos });
+  state.monthPhotos = m?.photos ?? null;
+  $('month').hidden = !m;
+  if (!m) return;
+
+  $('month-fat').hidden = !m.fat;
+  if (m.fat) $('k-month-fat').textContent = `${m.fat.then.toFixed(1)} → ${fmtPct(m.fat.now)}`;
+  $('month-waist').hidden = !m.waist;
+  if (m.waist) $('k-month-waist').textContent = `${m.waist.then.toFixed(1)} → ${m.waist.now.toFixed(1)} см`;
+
+  const a = m.photos && photoURLs.get(m.photos.then);
+  const b = m.photos && photoURLs.get(m.photos.now);
+  $('month-photos').hidden = !(a && b);
+  if (a && b) {
+    $('month-a-img').src = a;
+    $('month-b-img').src = b;
+  }
 }
 
 /* ═════════════════════════  фото прогресу  ═════════════════════════
@@ -789,6 +816,13 @@ function bindPhotos() {
   $('photo-add').addEventListener('click', () => $('photo-file').click());
   $('photo-file').addEventListener('change', onPhotoFile);
   $('photo-compare-toggle').addEventListener('click', togglePhotoCompare);
+  $('month-photos').addEventListener('click', () => {
+    const { then, now } = state.monthPhotos || {};
+    if (then == null || now == null) return;
+    state.comparePick = [then, now];
+    showCompare();
+    state.comparePick = [];
+  });
 
   $('photo-grid').addEventListener('click', e => {
     const tile = e.target.closest('.photo-tile');
@@ -905,6 +939,8 @@ function renderPhotos() {
   for (const [id, url] of photoURLs) {
     if (!seen.has(id)) { URL.revokeObjectURL(url); photoURLs.delete(id); }
   }
+
+  renderMonth();   // пара фото там бере ці самі URL; видалене фото не лишає битого знімка
 }
 
 function findPhoto(id) {

@@ -182,6 +182,25 @@
     <span class="kv__v" id="k-weighins">—</span>
   </div>
 
+  <!-- Пройдене за місяць: погляд назад, не відлік уперед. Тільки рух у
+       правильний бік; якщо не покращилось нічого — блоку немає зовсім.
+       Фото без підписів: тап відкриває порівняння, дати там. -->
+  <div class="month" id="month" hidden>
+    <span class="label">за місяць</span>
+    <div class="kv kv--bare" id="month-fat" hidden>
+      <span class="label">тренд жиру</span>
+      <span class="kv__v" id="k-month-fat"></span>
+    </div>
+    <div class="kv kv--bare" id="month-waist" hidden>
+      <span class="label">талія</span>
+      <span class="kv__v" id="k-month-waist"></span>
+    </div>
+    <button class="month__photos" id="month-photos" aria-label="порівняти фото місяць тому і зараз" hidden>
+      <img id="month-a-img" alt="">
+      <img id="month-b-img" alt="">
+    </button>
+  </div>
+
   <hr class="rule">
 
   <!-- «звичний день» з'являється лише в той день тижня, коли зазвичай

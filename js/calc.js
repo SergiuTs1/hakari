@@ -260,6 +260,80 @@ export function isRecomposition(series, fat, today = todayISO()) {
   return Math.abs(w) < RECOMP_FLAT_KG && last.trend - base.trend <= -RECOMP_FAT_DROP;
 }
 
+/* ── пройдене за місяць (D-007, D-008) ────────────────────────
+ *
+ * Погляд назад, а не вперед: що вже змінилось за місяць. Саме тоді,
+ * коли ваги стоять, порівняння з місяцем тому показує рух, якого
+ * щоденні числа не видно.
+ *
+ * Показуємо тільки рух у правильний бік, і тільки більший за шум:
+ * талія — від 0.5 см (похибка стрічки), тренд жиру — від 0.3% (як у
+ * рекомпозиції). Якщо не покращилось нічого — null, і картки немає
+ * зовсім: її неможливо «не досягти». Фото — лише поруч із рядком.
+ *
+ * «Місяць тому» — найновіша точка, старша за останню щонайменше на 28
+ * днів, але не більше ніж на 42: з пропусками в ряді беремо найближчу
+ * до місяця, а точка з двомісячної давнини місяцем не називається.
+ * Остання точка має бути свіжою — стара новина не новина.
+ *
+ * Поки етап один (схуднення), «правильний бік» — униз. Коли з'являться
+ * етапи (B-008), напрямок має читати поточний етап.
+ */
+
+export const MONTH_DAYS = 28;
+export const MONTH_MAX_DAYS = 42;
+export const MONTH_WAIST_DROP = 0.5;   // см — межа похибки стрічки
+export const MONTH_FAT_DROP = 0.3;     // % тренду жиру
+
+const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+
+/** Точка «місяць тому» відносно дати `nowDate`, або null. */
+export function monthAgoPoint(points, nowDate) {
+  const from = addDays(nowDate, -MONTH_DAYS);
+  const lo = addDays(nowDate, -MONTH_MAX_DAYS);
+  let best = null;
+  for (const p of points) {
+    if (p.date <= from && p.date >= lo && (!best || p.date > best.date)) best = p;
+  }
+  return best;
+}
+
+/** Остання свіжа точка і точка місяць тому — або null. */
+function monthPair(points, today) {
+  const pts = points.slice().sort(byDate);
+  if (!pts.length) return null;
+  const now = pts[pts.length - 1];
+  if (daysBetween(now.date, today) >= MEASURE_STALE_DAYS) return null;
+  const then = monthAgoPoint(pts, now.date);
+  return then ? { then, now } : null;
+}
+
+function monthDrop(points, key, minDrop, today) {
+  const pair = monthPair(points.filter(p => typeof p[key] === 'number'), today);
+  if (!pair) return null;
+  const then = pair.then[key], now = pair.now[key];
+  return then - now >= minDrop - 1e-9 ? { then, now, from: pair.then.date } : null;
+}
+
+/**
+ * @param fat     ряд з buildFatSeries
+ * @param weekly  обміри
+ * @param photos  фото ({id, date})
+ * @returns null, якщо показувати нічого; інакше
+ *   { fat: {then, now, from} | null, waist: … | null, photos: {then, now} (id) | null }
+ */
+export function monthBack({ fat = [], weekly = [], photos = [] } = {}, today = todayISO()) {
+  const fatRow = monthDrop(fat, 'trend', MONTH_FAT_DROP, today);
+  const waistRow = monthDrop(weekly, 'waist', MONTH_WAIST_DROP, today);
+  if (!fatRow && !waistRow) return null;
+  const pp = monthPair(photos, today);
+  return {
+    fat: fatRow,
+    waist: waistRow,
+    photos: pp ? { then: pp.then.id, now: pp.now.id } : null,
+  };
+}
+
 /* ── звичний день обмірів ─────────────────────────────────────
  * День тижня, у який найчастіше міряються. Застосунок його не
  * призначає й ніколи не каже «пропущено» — він лише помічає ритм,
