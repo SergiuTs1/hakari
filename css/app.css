@@ -320,6 +320,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 /* дата початку поряд із лічильником: масштаб для числа, не друга цифра */
 .kv__since { font-style: normal; font-size: 12px; color: var(--fg-dim); margin-left: 9px; }
 
+/* Пройдене за місяць. Тихо, як решта рядків «записи»: без кольору
+   успіху, без стрілок — сама пара чисел і, якщо є, пара фото. */
+.month { margin-top: 18px; }
+.month > .label { display: block; margin-bottom: 2px; }
+/* розмір мініатюр той самий, що в галереї фото нижче: третина ширини */
+.month__photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; margin-top: 8px; }
+.month__photos img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; display: block; background: var(--surface); }
+
 /* ─────────────────────────  журнал  ───────────────────────── */
 
 .log { margin: 0; padding: 0; list-style: none; }

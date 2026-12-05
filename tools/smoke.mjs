@@ -149,6 +149,67 @@ async function checkBackup(browser, url, scheme) {
   await ctx.close();
 }
 
+/* Пройдене за місяць (B-007): без місяця даних блоку немає; талія пішла
+   вниз — рядок і пара фото; тап по парі відкриває порівняння; талія
+   виросла — блоку немає зовсім. Усі числа вигадані. */
+async function checkMonth(browser, url, scheme) {
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, colorScheme: scheme });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => fail(`помилка сторінки: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error') fail(`помилка в консолі: ${m.text()}`); });
+  await page.goto(url, { waitUntil: 'networkidle' });
+  const open = async () => {
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.click('#nav [data-screen="log"]');
+    await page.waitForTimeout(200);
+  };
+
+  await putRecord(page, 'weekly', { date: isoAgo(14), neck: 38, waist: 90 });
+  await putRecord(page, 'weekly', { date: isoAgo(0), neck: 38, waist: 88.5 });
+  await open();
+  (await isHidden(page.locator('#month')))
+    ? pass('менше місяця обмірів — «за місяць» немає') : fail('«за місяць» видно без місяця даних');
+
+  await putRecord(page, 'weekly', { date: isoAgo(30), neck: 38, waist: 90 });
+  await page.evaluate(async (dates) => {
+    const db = await import('/js/db.js');
+    for (const [date, color] of dates) {
+      const c = document.createElement('canvas');
+      c.width = 30; c.height = 40;
+      const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(0, 0, 30, 40);
+      const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg'));
+      await db.photos.add({ date, blob });
+    }
+  }, [[isoAgo(31), '#777'], [isoAgo(1), '#999']]);
+  await open();
+  const waist = (await page.locator('#k-month-waist').textContent()).trim();
+  !(await isHidden(page.locator('#month-waist'))) && waist === '90.0 → 88.5 см'
+    ? pass(`талія за місяць: ${waist}`) : fail(`рядок талії «${waist}»`);
+  (await isHidden(page.locator('#month-fat')))
+    ? pass('без профілю рядка жиру немає') : fail('рядок жиру без профілю');
+  !(await isHidden(page.locator('#month-photos')))
+    ? pass('пара фото місяць тому → зараз') : fail('пари фото немає');
+  await page.screenshot({ path: join(shots, `${scheme}-month.png`), fullPage: true });
+  await page.click('#month-photos');
+  await page.waitForTimeout(300);
+  (await page.locator('#photo-compare').evaluate(d => d.open))
+    ? pass('тап по парі відкриває порівняння') : fail('порівняння не відкрилось');
+  await page.keyboard.press('Escape');
+
+  await page.evaluate(async () => (await import('/js/db.js')).setProfile({ height: 180, sex: 'm' }));   // вигадане
+  await open();
+  const fatRow = (await page.locator('#k-month-fat').textContent()).trim();
+  !(await isHidden(page.locator('#month-fat'))) && /^\d+\.\d → \d+\.\d%$/.test(fatRow)
+    ? pass(`тренд жиру за місяць: ${fatRow}`) : fail(`рядок жиру «${fatRow}»`);
+  await page.screenshot({ path: join(shots, `${scheme}-month-fat.png`), fullPage: true });
+
+  await putRecord(page, 'weekly', { date: isoAgo(0), neck: 38, waist: 90.6 });
+  await open();
+  (await isHidden(page.locator('#month')))
+    ? pass('талія виросла — блоку немає зовсім') : fail('«за місяць» видно, хоча нічого не покращилось');
+  await ctx.close();
+}
+
 function freePort() {
   return new Promise((ok, fail) => {
     const s = createServer();
@@ -244,6 +305,7 @@ try {
     await ctx2.close();
 
     await checkBackup(browser, url, scheme);
+    await checkMonth(browser, url, scheme);
   }
 } catch (e) {
   fail(`перевірка обірвалась: ${e.message}`);
