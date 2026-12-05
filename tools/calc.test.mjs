@@ -19,7 +19,7 @@ import {
   ALPHA, buildSeries, rateKgPerWeek, isTooFast, lossPctPerWeek,
   bodyFatPct, buildFatSeries, fatRatePerMonth, FAT_ALPHA,
   consistency, recentMap, marksTally, totalWeighins, usualWeekday,
-  fmtSigned,
+  fmtSigned, FLAT_RATE_KG, isFlatRate, fmtRate,
 } from '../js/calc.js';
 import { monthBack, monthAgoPoint, MONTH_DAYS, MONTH_MAX_DAYS } from '../js/calc.js';
 
@@ -142,6 +142,45 @@ test('rateKgPerWeek: рівний спуск −0.5 кг/тиж після ро�
 test('rateKgPerWeek: десять днів пропуску не вдають сповільнення', () => {
   const r = rateKgPerWeek(buildSeries(linear(130, 10, 90, -0.5 / 7)));
   near(r, -0.5, 0.01);
+});
+
+/* ── смуга «рівно» (B-013) ──────────────────────────────────── */
+
+test('isFlatRate: межа смуги — ±FLAT_RATE_KG, сама межа вже не рівно', () => {
+  assert.equal(FLAT_RATE_KG, 0.1);
+  assert.equal(isFlatRate(0), true);
+  assert.equal(isFlatRate(0.0999), true);
+  assert.equal(isFlatRate(-0.0999), true);
+  assert.equal(isFlatRate(0.1), false);
+  assert.equal(isFlatRate(-0.1), false);
+  assert.equal(isFlatRate(null), false);
+});
+
+test('fmtRate: у смузі без знака, поза нею — зі знаком', () => {
+  assert.equal(fmtRate(0.07), '0.07');      // не «+0.07»: на плато це не набір
+  assert.equal(fmtRate(-0.07), '0.07');
+  assert.equal(fmtRate(-0.004), '0.00');    // не «−0.00»
+  assert.equal(fmtRate(0.15), '+0.15');
+  assert.equal(fmtRate(-0.5), '−0.50');
+  assert.equal(fmtRate(null), '—');
+});
+
+test('плато з шумом ±0.5 кг: темп щодня лишається в смузі «рівно»', () => {
+  // детермінований генератор: тест не має падати від випадку
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const entries = [];
+  for (let i = 120; i >= 0; i--) {
+    entries.push({ date: ago(i), weight: 80 + (rnd() - 0.5) });   // шум ±0.5
+  }
+  const series = buildSeries(entries);
+  // темп кожного з останніх 60 днів, рахуючи лише ряд до того дня
+  let out = 0;
+  for (let k = 0; k < 60; k++) {
+    const r = rateKgPerWeek(series.slice(0, series.length - k));
+    if (!isFlatRate(r)) out++;
+  }
+  assert.equal(out, 0, `днів поза смугою: ${out}`);
 });
 
 test('isTooFast: поріг — 1% маси на тиждень', () => {

@@ -210,6 +210,38 @@ async function checkBackup(browser, url, scheme) {
   await ctx.close();
 }
 
+/* Смуга «рівно» (B-013): темп +0.07 кг/тиж на плато — без знака і тихим
+   кольором; +0.2 — уже зі знаком. Ряд вигаданий, живе тільки в браузері. */
+async function checkFlat(browser, url, scheme) {
+  for (const [perWeek, flat] of [[0.07, true], [0.2, false]]) {
+    const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, colorScheme: scheme });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => fail(`помилка сторінки: ${e.message}`));
+    page.on('console', m => { if (m.type() === 'error') fail(`помилка в консолі: ${m.text()}`); });
+    await page.goto(url, { waitUntil: 'networkidle' });
+    for (let i = 70; i >= 0; i--) {
+      await putRecord(page, 'daily', { date: isoAgo(i), weight: 80 + perWeek / 7 * (70 - i) });
+    }
+    await page.reload({ waitUntil: 'networkidle' });
+
+    const b = page.locator('#delta b');
+    const text = (await b.textContent()).trim();
+    const cls = await b.getAttribute('class');
+    const kRate = await page.locator('#k-rate').textContent();
+    if (flat) {
+      /^\d\.\d\d$/.test(text) && cls === 'is-flat' && !kRate.includes('+')
+        ? pass(`темп +${perWeek} на «сьогодні» і в «тренд» без знака (${text})`)
+        : fail(`у смузі «рівно» темп «${text}», клас «${cls}», «тренд» «${kRate}»`);
+      await page.screenshot({ path: join(shots, `${scheme}-flat.png`), fullPage: true });
+    } else {
+      text.startsWith('+') && cls !== 'is-flat'
+        ? pass(`темп +${perWeek} поза смугою — зі знаком (${text})`)
+        : fail(`поза смугою темп «${text}», клас «${cls}»`);
+    }
+    await ctx.close();
+  }
+}
+
 function freePort() {
   return new Promise((ok, fail) => {
     const s = createServer();
@@ -306,6 +338,7 @@ try {
 
     await checkMonth(browser, url, scheme);
     await checkBackup(browser, url, scheme);
+    await checkFlat(browser, url, scheme);
   }
 } catch (e) {
   fail(`перевірка обірвалась: ${e.message}`);
