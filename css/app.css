@@ -645,3 +645,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 
 /* рекомпозиція — тихий рядок під графіком, мохом, а не тривогою */
 .recomp { text-align: center; font-size: 14px; line-height: 1.8; color: var(--koke); padding: 20px 0 4px; }
+
+/* плато — спокійно, тим самим тихим кольором тексту, без тривожних */
+.plateau { padding: 20px 0 4px; }
+.plateau__lead { text-align: center; font-size: 14px; line-height: 1.8; color: var(--fg); margin: 0 0 8px; }
+.plateau__text { font-size: 13px; line-height: 1.8; color: var(--fg-dim); margin: 12px 0 0; }

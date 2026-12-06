@@ -506,3 +506,85 @@ test('monthBack за етапом: остання вага не свіжа — �
   const series = weightSeries(45, 80, 80.1, 12);
   assert.equal(monthBack({ series, phase: 'hold' }, T), null);
 });
+
+/* ── плато (B-010) ───────────────────────────────────────────── */
+
+import { plateau, PLATEAU_DAYS, PLATEAU_KG, PLATEAU_WAIST_CM, PLATEAU_WARMUP_DAYS } from '../js/calc.js';
+
+/* щільний ряд від n днів тому до T; trend(i) — i днів тому; skip(i) — день без ваги */
+function dense(n, trend, skip = () => false) {
+  const out = [];
+  for (let i = n; i >= 0; i--) out.push({ date: d(i), weight: skip(i) ? null : 80, trend: trend(i) });
+  return out;
+}
+/* щотижневі обміри талії від n днів тому; waist(i) */
+function waistEvery7(n, waist) {
+  const out = [];
+  for (let i = n; i >= 0; i -= 7) out.push({ date: d(i), neck: 38, waist: waist(i) });
+  return out;
+}
+// 60 днів: перші 30 тренд іде вниз, останні 30 стоїть; талія так само
+const slopeThenFlat = i => (i > 30 ? 80 + (i - 30) * 0.05 : 80);
+const waistThenFlat = i => (i > 30 ? 90 + (i - 30) * 0.05 : 90);
+
+test('плато: константи', () => {
+  assert.equal(PLATEAU_DAYS, 21);
+  assert.equal(PLATEAU_KG, 0.3);
+  assert.equal(PLATEAU_WAIST_CM, 0.5);
+  assert.equal(PLATEAU_WARMUP_DAYS, 42);
+});
+
+test('плато: вага й талія стоять місяць — подія з початком', () => {
+  const p = plateau({ series: dense(60, slopeThenFlat), weekly: waistEvery7(63, waistThenFlat) }, T);
+  assert.ok(p);
+  assert.ok(p.days >= 28 && p.days <= 36, `days = ${p.days}`);
+  assert.equal(p.fat, null);
+  assert.equal(p.photos, null);
+});
+
+test('плато: тільки на схудненні', () => {
+  const args = { series: dense(60, slopeThenFlat), weekly: waistEvery7(63, waistThenFlat) };
+  assert.equal(plateau({ ...args, phase: 'hold' }, T), null);
+  assert.equal(plateau({ ...args, phase: 'gain' }, T), null);
+});
+
+test('плато: менше трьох тижнів або вага рухається — немає', () => {
+  const recentFlat = i => (i > 15 ? 80 + (i - 15) * 0.1 : 80);   // стоїть лише 15 днів
+  assert.equal(plateau({ series: dense(60, recentFlat), weekly: waistEvery7(63, waistThenFlat) }, T), null);
+  const moving = i => 80 + i * 0.03;                          // −0.2 кг/тиж — рух є
+  assert.equal(plateau({ series: dense(60, moving), weekly: waistEvery7(63, () => 90) }, T), null);
+});
+
+test('плато: талія рухається більше за похибку — немає', () => {
+  const waistDown = i => 89 + i * 0.03;                       // −0.9 см за 30 днів
+  assert.equal(plateau({ series: dense(60, slopeThenFlat), weekly: waistEvery7(63, waistDown) }, T), null);
+});
+
+test('плато: перші шість тижнів даних — мовчимо', () => {
+  assert.equal(plateau({ series: dense(40, () => 80), weekly: waistEvery7(42, () => 90) }, T), null);
+  assert.ok(plateau({ series: dense(45, () => 80), weekly: waistEvery7(49, () => 90) }, T));
+});
+
+test('плато: пропуски в зважуваннях не заважають, стара вага чи талія — мовчимо', () => {
+  const gaps = i => i % 3 === 0 || (i > 10 && i < 18);        // пропущено тиждень і кожен третій день
+  assert.ok(plateau({ series: dense(60, slopeThenFlat, gaps), weekly: waistEvery7(63, waistThenFlat) }, T));
+  // останнє зважування 12 днів тому
+  assert.equal(plateau({ series: dense(60, slopeThenFlat, i => i < 12), weekly: waistEvery7(63, waistThenFlat) }, T), null);
+  // остання талія 14 днів тому
+  const oldWaist = waistEvery7(63, waistThenFlat).filter(r => r.date <= d(14));
+  assert.equal(plateau({ series: dense(60, slopeThenFlat), weekly: oldWaist }, T), null);
+});
+
+test('плато: тренд жиру за цей час — тільки якщо не виріс; фото з початку і зараз', () => {
+  const series = dense(60, slopeThenFlat), weekly = waistEvery7(63, waistThenFlat);
+  const down = [{ date: d(40), trend: 22.4 }, { date: d(33), trend: 22.2 }, { date: d(0), trend: 22.0 }];
+  const p = plateau({ series, weekly, fat: down }, T);
+  const f0 = down.filter(f => f.date <= p.since).pop();      // останній обмір до початку плато
+  assert.deepEqual(p.fat, { then: f0.trend, now: 22.0 });
+  const up = [{ date: d(33), trend: 22.0 }, { date: d(0), trend: 22.5 }];
+  assert.equal(plateau({ series, weekly, fat: up }, T).fat, null);
+  const photos = [{ id: 1, date: d(90) }, { id: 2, date: d(35) }, { id: 3, date: d(3) }];
+  assert.deepEqual(plateau({ series, weekly, photos }, T).photos, { then: 2, now: 3 });
+  // фото до плато надто давнє — пари немає
+  assert.equal(plateau({ series, weekly, photos: [{ id: 1, date: d(90) }, { id: 3, date: d(3) }] }, T).photos, null);
+});

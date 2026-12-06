@@ -224,6 +224,50 @@ async function checkPhase(browser, url, scheme) {
   await ctx.close();
 }
 
+/* Плато (B-010): вага й талія стоять два місяці — у «тренд» спокійний
+   блок, на «сьогодні» нічого; на підтримці блоку немає; коли жир іде
+   (рекомпозиція) — показується вона, а не плато. Числа вигадані. */
+async function checkPlateau(browser, url, scheme) {
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, colorScheme: scheme });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => fail(`помилка сторінки: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error') fail(`помилка в консолі: ${m.text()}`); });
+  await page.goto(url, { waitUntil: 'networkidle' });
+  const go = async (screen) => {
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.click(`#nav [data-screen="${screen}"]`);
+    await page.waitForTimeout(200);
+  };
+
+  for (let i = 60; i >= 0; i--) await putRecord(page, 'daily', { date: isoAgo(i), weight: 80 });
+  for (let i = 63; i >= 0; i -= 7) await putRecord(page, 'weekly', { date: isoAgo(i), neck: 38, waist: 90 });
+  await go('trend');
+  const lead = (await page.locator('#plateau-days').textContent()).trim();
+  !(await isHidden(page.locator('#plateau'))) && /^\d+ (день|дні|днів)$/.test(lead)
+    ? pass(`плато в «тренд»: ${lead}`) : fail(`плато не видно («${lead}»)`);
+  const words = (await page.locator('#plateau').textContent()).toLowerCase();
+  !/застряг|не працює|!/.test(words) ? pass('у блоці плато немає «застряг» і знаків оклику') : fail('тривожні слова в блоці плато');
+  await page.screenshot({ path: join(shots, `${scheme}-plateau.png`), fullPage: true });
+
+  await page.click('#nav [data-screen="today"]');
+  const today = (await page.locator('#s-today').textContent()).toLowerCase();
+  !today.includes('стоять') ? pass('на «сьогодні» про плато нічого') : fail('плато потрапило на «сьогодні»');
+
+  await page.evaluate(async (d) => (await import('/js/db.js')).setProfile({ phases: [{ date: d, phase: 'hold' }] }), isoAgo(0));
+  await go('trend');
+  (await isHidden(page.locator('#plateau')))
+    ? pass('на підтримці плато немає') : fail('плато на підтримці');
+
+  // вага й талія стоять, а жир за формулою іде (шия росте) — обидві умови
+  // правдиві одночасно; показується рекомпозиція, а не плато
+  await page.evaluate(async () => (await import('/js/db.js')).setProfile({ phases: [], height: 180, sex: 'm' }));
+  for (let i = 35, n = 38; i >= 0; i -= 7, n += 0.6) await putRecord(page, 'weekly', { date: isoAgo(i), neck: n, waist: 90 });
+  await go('trend');
+  !(await isHidden(page.locator('#recomp'))) && (await isHidden(page.locator('#plateau')))
+    ? pass('рекомпозиція є — показується вона, а не плато') : fail('рекомпозиція й плато разом або жодного');
+  await ctx.close();
+}
+
 /* Бекап (B-012): позначка «збережено» — тільки після успішного share().
    Аркуш «Поділитись» підмінено: спершу його закривають (AbortError), потім
    ділиться успішно. Справжній аркуш iOS у Chromium не відтворити. */
@@ -399,6 +443,7 @@ try {
     await checkBackup(browser, url, scheme);
     await checkFlat(browser, url, scheme);
     await checkPhase(browser, url, scheme);
+    await checkPlateau(browser, url, scheme);
   }
 } catch (e) {
   fail(`перевірка обірвалась: ${e.message}`);
