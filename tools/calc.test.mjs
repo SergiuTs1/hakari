@@ -380,3 +380,129 @@ test('monthBack: фото — тільки поруч із рядком, пар�
   assert.equal(m.photos, null);
   assert.ok(m.waist);
 });
+
+/* ── етапи (B-008, D-009) ────────────────────────────────────── */
+
+import {
+  PHASES, DEFAULT_PHASE, phaseAt, withPhase, isTooFastGain, rateWarning,
+  FAST_GAIN_PCT, measureDrop, totalIsPassed, MONTH_WEIGHT_KG,
+} from '../js/calc.js';
+
+test('етапи: порожня чи відсутня історія — схуднення, як було', () => {
+  assert.deepEqual(PHASES, ['cut', 'hold', 'gain']);
+  assert.equal(DEFAULT_PHASE, 'cut');
+  assert.equal(phaseAt(undefined, T), 'cut');
+  assert.equal(phaseAt([], T), 'cut');
+  assert.equal(phaseAt([{ date: d(1), phase: 'дурниця' }], T), 'cut');
+});
+
+test('етапи: phaseAt читає історію за датою, у будь-якому порядку', () => {
+  const log = [{ date: d(10), phase: 'gain' }, { date: d(40), phase: 'hold' }];
+  assert.equal(phaseAt(log, d(50)), 'cut');    // до першого переходу
+  assert.equal(phaseAt(log, d(40)), 'hold');   // з дня переходу
+  assert.equal(phaseAt(log, d(11)), 'hold');
+  assert.equal(phaseAt(log, T), 'gain');
+});
+
+test('етапи: withPhase пише перехід з датою, повтор того самого — без запису', () => {
+  let log = withPhase([], 'cut', d(5));
+  assert.deepEqual(log, []);                               // вже схуднення
+  log = withPhase(log, 'hold', d(5));
+  assert.deepEqual(log, [{ date: d(5), phase: 'hold' }]);
+  assert.deepEqual(withPhase(log, 'hold', T), log);       // нічого не змінилось
+  log = withPhase(log, 'gain', T);
+  assert.deepEqual(log, [{ date: d(5), phase: 'hold' }, { date: T, phase: 'gain' }]);
+  // передумав того самого дня — лишається останнє, повернення назад стирає перехід
+  assert.deepEqual(withPhase(log, 'cut', T), [{ date: d(5), phase: 'hold' }, { date: T, phase: 'cut' }]);
+  assert.deepEqual(withPhase(log, 'hold', T), [{ date: d(5), phase: 'hold' }]);
+  assert.equal(phaseAt(withPhase(log, 'cut', T), T), 'cut');
+});
+
+test('темп: попередження про м\'язи — тільки на схудненні', () => {
+  assert.equal(isTooFast(-0.9, 80, 'cut'), true);
+  assert.equal(isTooFast(-0.9, 80, 'hold'), false);
+  assert.equal(isTooFast(-0.9, 80, 'gain'), false);
+  assert.equal(isTooFast(-0.9, 80), true);                 // без етапу — схуднення
+});
+
+test('темп: на наборі — орієнтир 0.5% маси на тиждень', () => {
+  assert.equal(FAST_GAIN_PCT, 0.5);
+  assert.equal(isTooFastGain(0.4, 80, 'gain'), false);     // рівно 0.5% — ще ні
+  assert.equal(isTooFastGain(0.5, 80, 'gain'), true);
+  assert.equal(isTooFastGain(0.5, 80, 'cut'), false);
+  assert.equal(isTooFastGain(0.5, 80, 'hold'), false);
+  assert.equal(isTooFastGain(-1, 80, 'gain'), false);
+  assert.equal(isTooFastGain(null, 80, 'gain'), false);
+});
+
+test('темп: rateWarning за етапом', () => {
+  assert.equal(rateWarning(-0.9, 80, 'cut').kind, 'loss');
+  near(rateWarning(-0.9, 80, 'cut').pct, 1.125, 1e-9);
+  assert.equal(rateWarning(0.6, 80, 'gain').kind, 'gain');
+  near(rateWarning(0.6, 80, 'gain').pct, 0.75, 1e-9);
+  assert.equal(rateWarning(-0.9, 80, 'hold'), null);       // підтримка — нічого
+  assert.equal(rateWarning(0.6, 80, 'hold'), null);
+  assert.equal(rateWarning(-0.3, 80, 'cut'), null);
+});
+
+test('відгук після обміру: шия ніколи, стегна — не на наборі, ріст — ніколи', () => {
+  near(measureDrop('waist', 90, 89.5, 'cut'), 0.5, 1e-9);
+  near(measureDrop('waist', 90, 89.9, 'cut'), 0.1, 1e-9);  // 0.1 з плаваючою комою — рахується
+  near(measureDrop('hips', 100, 99, 'hold'), 1, 1e-9);
+  assert.equal(measureDrop('hips', 100, 99, 'gain'), null);
+  near(measureDrop('waist', 90, 89, 'gain'), 1, 1e-9);
+  assert.equal(measureDrop('waist', 90, 90.5, 'gain'), null);   // на наборі талія +0.5 — просто «збережено»
+  assert.equal(measureDrop('neck', 40, 39, 'cut'), null);
+  assert.equal(measureDrop('waist', null, 89, 'cut'), null);
+});
+
+test('«разом»: на наборі ріст — пройдене, мінус після схуднення теж', () => {
+  assert.equal(totalIsPassed(-1, 'cut'), true);
+  assert.equal(totalIsPassed(1, 'cut'), false);
+  assert.equal(totalIsPassed(1, 'gain'), true);
+  assert.equal(totalIsPassed(-5, 'gain'), true);
+  assert.equal(totalIsPassed(0.1, 'hold'), false);
+});
+
+/* ряд ваги: тренд від `from` до `to` лінійно за `days` днів, зважування щодня */
+function weightSeries(days, from, to, endAgo = 0) {
+  const out = [];
+  for (let i = days; i >= endAgo; i--) {
+    const k = (days - i) / (days - endAgo);
+    out.push({ date: d(i), weight: 80, trend: from + (to - from) * k });
+  }
+  return out;
+}
+
+test('monthBack за етапом: підтримка — «вага тримається»', () => {
+  const series = weightSeries(35, 80, 80.3);
+  const m = monthBack({ series, phase: 'hold' }, T);
+  assert.equal(m.weight.kind, 'hold');
+  assert.equal(m.weight.from, d(28));
+  // на схудненні той самий рівний ряд — нічого (як до B-008)
+  assert.equal(monthBack({ series, phase: 'cut' }, T), null);
+  assert.equal(monthBack({ series }, T), null);
+  // на підтримці вага пішла на 1 кг — не «тримається»
+  assert.equal(monthBack({ series: weightSeries(35, 80, 79), phase: 'hold' }, T), null);
+});
+
+test('monthBack за етапом: набір — ріст ваги від порогу, падіння не показується', () => {
+  assert.equal(MONTH_WEIGHT_KG, 0.5);
+  const up = monthBack({ series: weightSeries(35, 80, 81), phase: 'gain' }, T);
+  assert.equal(up.weight.kind, 'gain');
+  assert.ok(up.weight.now > up.weight.then);
+  assert.equal(monthBack({ series: weightSeries(35, 80, 80.2), phase: 'gain' }, T), null);
+  assert.equal(monthBack({ series: weightSeries(35, 80, 79), phase: 'gain' }, T), null);
+  // на наборі талія, що виросла, рядка не дає, а жир, що пішов, — дає
+  const weekly = [{ date: d(28), waist: 88 }, { date: d(0), waist: 88.5 }];
+  const fat = [{ date: d(28), trend: 18 }, { date: d(0), trend: 17.5 }];
+  const m = monthBack({ fat, weekly, phase: 'gain' }, T);
+  assert.equal(m.waist, null);
+  assert.ok(m.fat);
+  assert.equal(m.weight, null);
+});
+
+test('monthBack за етапом: остання вага не свіжа — мовчимо', () => {
+  const series = weightSeries(45, 80, 80.1, 12);
+  assert.equal(monthBack({ series, phase: 'hold' }, T), null);
+});

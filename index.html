@@ -191,6 +191,11 @@
       <span class="label">тренд жиру</span>
       <span class="kv__v" id="k-month-fat"></span>
     </div>
+    <!-- лише на підтримці («тримається») і наборі (ріст) — етап, D-009 -->
+    <div class="kv kv--bare" id="month-weight" hidden>
+      <span class="label" id="month-weight-label">тренд ваги</span>
+      <span class="kv__v" id="k-month-weight"></span>
+    </div>
     <div class="kv kv--bare" id="month-waist" hidden>
       <span class="label">талія</span>
       <span class="kv__v" id="k-month-waist"></span>
@@ -306,6 +311,16 @@
       <div class="pick" id="p-sex" role="radiogroup" aria-label="Стать">
         <button role="radio" data-sex="m" aria-checked="false">чол.</button>
         <button role="radio" data-sex="f" aria-checked="false">жін.</button>
+      </div>
+    </div>
+    <!-- Етап (D-009): від нього залежить, що вважати добрим рухом.
+         Перемикається рідко; щоденного вводу не додає. -->
+    <div class="field">
+      <span>етап</span>
+      <div class="pick pick--three" id="p-phase" role="radiogroup" aria-label="Етап">
+        <button role="radio" data-phase="cut" aria-checked="true">схуднення</button>
+        <button role="radio" data-phase="hold" aria-checked="false">підтримка</button>
+        <button role="radio" data-phase="gain" aria-checked="false">набір</button>
       </div>
     </div>
     <!-- Необов'язкове. Живе тут, а не на «сьогодні»: показується тільки

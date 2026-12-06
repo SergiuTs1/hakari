@@ -4,9 +4,10 @@ import * as db from './db.js';
 import {
   todayISO, fmtShort, fmtKg, fmtSigned, fmtPct, daysBetween, addDays,
   buildSeries, rateKgPerWeek, consistency, recentMap, daysSinceLast, marksTally, totalWeighins,
-  lossPctPerWeek, isTooFast, isFlatRate, fmtRate, buildFatSeries, fatRatePerMonth,
+  rateWarning, isFlatRate, fmtRate, buildFatSeries, fatRatePerMonth,
   isRecomposition, usualWeekday, previousMeasure,
-  CONSISTENCY_GOAL, FAST_LOSS_PCT, MEASURE_STALE_DAYS,
+  phaseAt, withPhase, measureDrop, totalIsPassed,
+  CONSISTENCY_GOAL, FAST_LOSS_PCT, FAST_GAIN_PCT, MEASURE_STALE_DAYS,
 } from './calc.js';
 import { monthBack } from './calc.js';
 import { renderChart, renderEnso, playChart } from './chart.js';
@@ -17,7 +18,7 @@ const $ = id => document.getElementById(id);
 
 /* Версія коду. Піднімати разом з CACHE у sw.js — показується внизу «записи»,
    щоб з телефону було видно, що саме зараз працює. */
-const VERSION = 28;
+const VERSION = 29;
 
 /* стан у пам'яті: усе перемальовуємо з нього, щоб не смикати базу */
 const state = {
@@ -206,7 +207,7 @@ function renderToday() {
   if (rate == null) {
     deltaEl.textContent = state.entries.length ? 'тренд збирається' : 'перше зважування — і почнеться';
   } else {
-    const warn = last && isTooFast(rate, last.trend);
+    const warn = last && rateWarning(rate, last.trend, phase());
     const cls = warn ? 'is-warn' : isFlatRate(rate) ? 'is-flat' : '';
     deltaEl.innerHTML = `<b class="${cls}">${fmtRate(rate)}</b> кг за тиждень`;
   }
@@ -486,21 +487,25 @@ function renderWeightTrend() {
   $('k-now').textContent = `${fmtKg(last.trend)} кг`;
 
   $('k-total').textContent = `${fmtSigned(total, 1)} кг`;
-  $('k-total').className = 'kv__v' + (total < -0.2 ? '' : ' is-dim');
+  $('k-total').className = 'kv__v' + (totalIsPassed(total, phase()) ? '' : ' is-dim');
 
   $('k-rate').textContent = rate == null ? '—' : `${fmtRate(rate)} кг / тиж`;
-  $('k-rate').className = 'kv__v' + (isTooFast(rate, last.trend) ? ' is-warn' : '');
+  const warn = rateWarning(rate, last.trend, phase());
+  $('k-rate').className = 'kv__v' + (warn ? ' is-warn' : '');
 
-  /* нагляд за темпом: понад ~1% маси на тиждень — зона втрати м'язів */
+  /* Нагляд за темпом читає етап (D-009). Схуднення: понад ~1% маси на
+     тиждень — зона втрати м'язів. Набір: понад ~0.5% — більша частка
+     набору йде в жир. Підтримка: нічого. */
   const note = $('rate-note');
-  if (isTooFast(rate, last.trend)) {
-    const pct = lossPctPerWeek(rate, last.trend);
-    note.hidden = false;
+  note.hidden = !warn;
+  if (warn?.kind === 'loss') {
     note.innerHTML =
-      `Темп ${pct.toFixed(1)}% маси на тиждень — вище за орієнтир ${FAST_LOSS_PCT}%.<br>` +
+      `Темп ${warn.pct.toFixed(1)}% маси на тиждень — вище за орієнтир ${FAST_LOSS_PCT}%.<br>` +
       `На такій швидкості зазвичай починає йти й м’яз. Варто додати їжі або збільшити білок.`;
-  } else {
-    note.hidden = true;
+  } else if (warn?.kind === 'gain') {
+    note.innerHTML =
+      `Набір ${warn.pct.toFixed(1)}% маси на тиждень — вище за орієнтир ${FAST_GAIN_PCT}%.<br>` +
+      `На такій швидкості більша частка набору зазвичай іде в жир, а не в м’яз.`;
   }
 }
 
@@ -563,6 +568,18 @@ function bindLog() {
   });
 
   bindProfileField('p-height', 'height', v => (v >= 100 && v <= 250 ? v : null));
+
+  /* Етап (D-009): перемикається рідко, тут, у профілі. Зберігається
+     історія переходів з датами — поточний етап виводиться з неї. */
+  $('p-phase').addEventListener('click', async e => {
+    const btn = e.target.closest('button[data-phase]');
+    if (!btn || btn.dataset.phase === phase()) return;
+    const phases = withPhase(state.profile.phases, btn.dataset.phase, todayISO());
+    state.profile = { ...state.profile, phases };
+    await db.setProfile({ phases });
+    renderAll();
+    toast('збережено');
+  });
 
   $('p-sex').addEventListener('click', async e => {
     const btn = e.target.closest('button[data-sex]');
@@ -637,9 +654,16 @@ function bindMeasure(id, key, lo, hi) {
 function measureFeedback(key, v) {
   const name = { waist: 'талія', hips: 'стегна' }[key];
   const prev = name ? previousMeasure(state.weekly, key, todayISO()) : null;
-  const down = prev == null ? 0 : prev - v;
-  return down >= 0.1 ? `${name} −${down.toFixed(1)} см від минулого разу` : 'збережено';
+  const down = measureDrop(key, prev, v, phase());   // етап: на наборі стегна мовчать
+  return down != null ? `${name} −${down.toFixed(1)} см від минулого разу` : 'збережено';
 }
+
+/** Поточний етап: 'cut' | 'hold' | 'gain' (D-009). */
+function phase() {
+  return phaseAt(state.profile.phases, todayISO());
+}
+
+const PHASE_NAMES = { cut: 'схуднення', hold: 'підтримка', gain: 'набір' };
 
 /** Обмір повний — усе, що потрібно формулі. */
 function isComplete(r) {
@@ -695,9 +719,11 @@ function renderLog() {
   /* Підсумок профілю прямо в згортці: розгортати, щоб перевірити
      зріст, не треба. Порожнього не пишемо — там і так відкрито. */
   const { height, sex } = state.profile;
-  $('profile-note').textContent = height && sex
-    ? `${height} см · ${sex === 'f' ? 'жін.' : 'чол.'}`
-    : '';
+  const ph = phase();
+  $('profile-note').textContent = [
+    height && sex ? `${height} см · ${sex === 'f' ? 'жін.' : 'чол.'}` : '',
+    ph !== 'cut' ? PHASE_NAMES[ph] : '',          // схуднення — звичний стан, не підписуємо
+  ].filter(Boolean).join(' · ');
 
   /* записи, найновіші зверху */
   const list = $('log');
@@ -728,6 +754,9 @@ function renderLog() {
   if (document.activeElement !== $('p-why')) $('p-why').value = state.profile.why ?? '';
   $('p-why-label').textContent = state.profile.sex === 'f' ? 'навіщо я почала' : 'навіщо я почав';
 
+  for (const b of $('p-phase').children) {
+    b.setAttribute('aria-checked', String(b.dataset.phase === ph));
+  }
   for (const b of $('p-sex').children) {
     b.setAttribute('aria-checked', String(b.dataset.sex === state.profile.sex));
   }
@@ -773,13 +802,21 @@ function renderLog() {
    з renderPhotos(): мініатюри беруть уже створені URL фото. */
 function renderMonth() {
   const fat = buildFatSeries(state.weekly, state.profile);
-  const m = monthBack({ fat, weekly: state.weekly, photos: state.photos });
+  const m = monthBack({
+    fat, weekly: state.weekly, photos: state.photos,
+    series: buildSeries(state.entries), phase: phase(),
+  });
   state.monthPhotos = m?.photos ?? null;
   $('month').hidden = !m;
   if (!m) return;
 
   $('month-fat').hidden = !m.fat;
   if (m.fat) $('k-month-fat').textContent = `${m.fat.then.toFixed(1)} → ${fmtPct(m.fat.now)}`;
+  $('month-weight').hidden = !m.weight;
+  if (m.weight) {
+    $('month-weight-label').textContent = m.weight.kind === 'hold' ? 'вага тримається' : 'тренд ваги';
+    $('k-month-weight').textContent = `${fmtKg(m.weight.then)} → ${fmtKg(m.weight.now)} кг`;
+  }
   $('month-waist').hidden = !m.waist;
   if (m.waist) $('k-month-waist').textContent = `${m.waist.then.toFixed(1)} → ${m.waist.now.toFixed(1)} см`;
 

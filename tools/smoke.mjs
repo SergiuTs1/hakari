@@ -165,6 +165,65 @@ async function checkMonth(browser, url, scheme) {
   await ctx.close();
 }
 
+/* Етапи (B-008): перемикач у профілі пише історію з датою; на підтримці
+   рівна вага — це «вага тримається» у «за місяць», на схудненні — нічого;
+   на наборі швидкий ріст дає підказку про жир, на схудненні — ні.
+   Старий бекап без поля етапу його не стирає. Усі числа вигадані. */
+async function checkPhase(browser, url, scheme) {
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, colorScheme: scheme });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => fail(`помилка сторінки: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error') fail(`помилка в консолі: ${m.text()}`); });
+  await page.goto(url, { waitUntil: 'networkidle' });
+  const go = async (screen) => {
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.click(`#nav [data-screen="${screen}"]`);
+    await page.waitForTimeout(200);
+  };
+  const checked = () => page.locator('#p-phase [aria-checked="true"]').getAttribute('data-phase');
+
+  for (let i = 35; i >= 0; i--) await putRecord(page, 'daily', { date: isoAgo(i), weight: 80 + (i % 2) * 0.2 });
+  await go('log');
+  (await checked()) === 'cut' ? pass('без історії етап — схуднення') : fail(`етап за замовчуванням ${await checked()}`);
+  (await isHidden(page.locator('#month')))
+    ? pass('схуднення, рівна вага — «за місяць» немає') : fail('«за місяць» на схудненні з рівною вагою');
+
+  await page.click('#p-phase [data-phase="hold"]');
+  await page.waitForTimeout(300);
+  const label = (await page.locator('#month-weight-label').textContent()).trim();
+  (await checked()) === 'hold' && !(await isHidden(page.locator('#month-weight'))) && label === 'вага тримається'
+    ? pass('підтримка: «вага тримається» у «за місяць»') : fail(`підтримка: рядок ваги «${label}»`);
+  const prof = await page.evaluate(async () => (await import('/js/db.js')).getProfile());
+  prof.phases.length === 1 && prof.phases[0].phase === 'hold' && prof.phases[0].date === isoAgo(0)
+    ? pass('перехід записано з сьогоднішньою датою') : fail(`історія етапів ${JSON.stringify(prof.phases)}`);
+  await page.screenshot({ path: join(shots, `${scheme}-phase-hold.png`), fullPage: true });
+
+  const kept = await page.evaluate(async () => {
+    const db = await import('/js/db.js');
+    const exported = await db.exportAll();
+    await db.importAll({ app: 'hakari', daily: [], weekly: [], photos: [], profile: { reminder: '07:30' } });
+    return { inBackup: exported.profile.phases, after: (await db.getProfile()).phases };
+  });
+  kept.inBackup?.[0]?.phase === 'hold' && kept.after?.[0]?.phase === 'hold'
+    ? pass('етап іде в бекап, старий бекап без поля його не стирає')
+    : fail(`етап у бекапі ${JSON.stringify(kept)}`);
+
+  // швидкий набір: +1 кг на тиждень за останні три тижні
+  for (let i = 21; i >= 0; i--) await putRecord(page, 'daily', { date: isoAgo(i), weight: 80 + (21 - i) / 7 });
+  await page.evaluate(async (d) => (await import('/js/db.js')).setProfile({ phases: [{ date: d, phase: 'gain' }] }), isoAgo(0));
+  await go('trend');
+  const note = (await page.locator('#rate-note').textContent()).trim();
+  !(await isHidden(page.locator('#rate-note'))) && note.startsWith('Набір')
+    ? pass('набір: підказка про надто швидкий набір') : fail(`набір: підказка «${note}»`);
+  await page.screenshot({ path: join(shots, `${scheme}-phase-gain.png`), fullPage: true });
+
+  await page.evaluate(async () => (await import('/js/db.js')).setProfile({ phases: [] }));
+  await go('trend');
+  (await isHidden(page.locator('#rate-note')))
+    ? pass('схуднення: ріст ваги підказки про м’язи не дає') : fail('на схудненні з’явилась підказка');
+  await ctx.close();
+}
+
 /* Бекап (B-012): позначка «збережено» — тільки після успішного share().
    Аркуш «Поділитись» підмінено: спершу його закривають (AbortError), потім
    ділиться успішно. Справжній аркуш iOS у Chromium не відтворити. */
@@ -339,6 +398,7 @@ try {
     await checkMonth(browser, url, scheme);
     await checkBackup(browser, url, scheme);
     await checkFlat(browser, url, scheme);
+    await checkPhase(browser, url, scheme);
   }
 } catch (e) {
   fail(`перевірка обірвалась: ${e.message}`);

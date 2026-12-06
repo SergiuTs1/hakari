@@ -433,6 +433,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 .pick button[aria-checked="true"] { border-color: var(--ink-line); color: var(--fg); }
+/* три етапи не влазять у 375px з тим самим полем — трохи вужче */
+.pick--three { gap: 6px; }
+.pick--three button { padding: 5px 9px; }
 
 .hint {
   margin: 18px 0 0;
