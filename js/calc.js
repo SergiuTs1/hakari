@@ -71,6 +71,8 @@ export function buildSeries(entries, alpha = ALPHA) {
 
 const maxISO = (a, b) => (a > b ? a : b);
 
+function byDate(a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }
+
 /* ── темп зміни ───────────────────────────────────────────────
  * Лінійна регресія по згладженому тренду за останні N днів.
  * Береться саме тренд, а не сирі ваги — інакше один солоний вечір
@@ -142,9 +144,68 @@ export function lossPctPerWeek(rate, weight) {
   return (-rate / weight) * 100;
 }
 
-export function isTooFast(rate, weight) {
+/* Попередження про м'язи — тільки на схудненні: на підтримці й наборі
+   «втрачаєш надто швидко» не про те, що відбувається (D-009). */
+export function isTooFast(rate, weight, phase = DEFAULT_PHASE) {
+  if (phase !== 'cut') return false;
   const pct = lossPctPerWeek(rate, weight);
   return pct != null && pct > FAST_LOSS_PCT;
+}
+
+/* На наборі — дзеркальна підказка. Огляд Iraki et al., 2019 («Nutrition
+   Recommendations for Bodybuilders in the Off-Season», Sports 7(7):154)
+   радить набирати ~0.25–0.5% маси на тиждень: швидше — більша частка
+   набору йде в жир, а не в м'яз. Беремо верхню межу як орієнтир. Набір
+   повільніший за нижню межу — не попередження: недобору тут не буває. */
+export const FAST_GAIN_PCT = 0.5;
+
+export function isTooFastGain(rate, weight, phase = DEFAULT_PHASE) {
+  if (phase !== 'gain' || rate == null || !weight) return false;
+  return (rate / weight) * 100 > FAST_GAIN_PCT;
+}
+
+/** Підказка про темп для поточного етапу: null | {kind: 'loss'|'gain', pct}. */
+export function rateWarning(rate, weight, phase = DEFAULT_PHASE) {
+  if (isTooFast(rate, weight, phase)) return { kind: 'loss', pct: lossPctPerWeek(rate, weight) };
+  if (isTooFastGain(rate, weight, phase)) return { kind: 'gain', pct: (rate / weight) * 100 };
+  return null;
+}
+
+/* ── етапи: схуднення / підтримка / набір (D-009) ─────────────
+ *
+ * Що вважати «добрим рухом», залежить від етапу: на підтримці рівний
+ * тренд — успіх, на наборі ріст ваги — не регрес. Тому підказки про
+ * темп, «за місяць» і відгук після обміру читають етап, а не
+ * припускають дефіцит.
+ *
+ * Зберігається лише історія переходів [{date, phase}] — поточний етап
+ * з неї виводиться, тож двох джерел правди немає. Порожня історія =
+ * схуднення від самого початку: для наявних даних нічого не змінюється.
+ * Дати переходів знадобляться графіку, щоб показати межі етапів.
+ */
+
+export const PHASES = ['cut', 'hold', 'gain'];
+export const DEFAULT_PHASE = 'cut';
+
+const okPhase = p => PHASES.includes(p);
+
+/** Етап на дату `date` за історією переходів. */
+export function phaseAt(log, date = todayISO()) {
+  let phase = DEFAULT_PHASE;
+  if (!Array.isArray(log)) return phase;
+  for (const r of log.filter(r => r && okPhase(r.phase) && r.date).sort(byDate)) {
+    if (r.date <= date) phase = r.phase;
+  }
+  return phase;
+}
+
+/** Нова історія після перемикання на `phase` у день `date`.
+    Кілька перемикань за день — лишається останнє. */
+export function withPhase(log, phase, date = todayISO()) {
+  const prev = (Array.isArray(log) ? log : []).filter(r => r && okPhase(r.phase) && r.date && r.date < date);
+  if (!okPhase(phase)) return prev;
+  if (phaseAt(prev, date) === phase) return prev;
+  return [...prev.sort(byDate), { date, phase }];
 }
 
 /* ── склад тіла: US Navy ──────────────────────────────────────
@@ -276,16 +337,21 @@ export function isRecomposition(series, fat, today = todayISO()) {
  * до місяця, а точка з двомісячної давнини місяцем не називається.
  * Остання точка має бути свіжою — стара новина не новина.
  *
- * Поки етап один (схуднення), «правильний бік» — униз. Коли з'являться
- * етапи (B-008), напрямок має читати поточний етап.
+ * «Правильний бік» читає етап (B-008, D-009):
+ *   схуднення — тренд жиру й талія вниз;
+ *   підтримка — те саме, плюс «вага тримається»: тренд ваги за місяць
+ *               у межах ±0.5 кг (як «стоїть» у рекомпозиції) — це успіх;
+ *   набір     — тренд ваги вгору від 0.5 кг; жир і талія, що пішли
+ *               вниз, теж показуються. Ріст жиру чи талії на наборі не
+ *               показується ніде — і не ховається з докором.
  */
 
 export const MONTH_DAYS = 28;
 export const MONTH_MAX_DAYS = 42;
 export const MONTH_WAIST_DROP = 0.5;   // см — межа похибки стрічки
 export const MONTH_FAT_DROP = 0.3;     // % тренду жиру
+export const MONTH_WEIGHT_KG = 0.5;    // кг тренду ваги: «тримається» на підтримці / «набрано» на наборі
 
-const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 
 /** Точка «місяць тому» відносно дати `nowDate`, або null. */
 export function monthAgoPoint(points, nowDate) {
@@ -322,16 +388,51 @@ function monthDrop(points, key, minDrop, today) {
  * @returns null, якщо показувати нічого; інакше
  *   { fat: {then, now, from} | null, waist: … | null, photos: {then, now} (id) | null }
  */
-export function monthBack({ fat = [], weekly = [], photos = [] } = {}, today = todayISO()) {
+export function monthBack({ fat = [], weekly = [], photos = [], series = [], phase = DEFAULT_PHASE } = {}, today = todayISO()) {
   const fatRow = monthDrop(fat, 'trend', MONTH_FAT_DROP, today);
   const waistRow = monthDrop(weekly, 'waist', MONTH_WAIST_DROP, today);
-  if (!fatRow && !waistRow) return null;
+  const weightRow = phase === 'cut' ? null : monthWeight(series, phase, today);
+  if (!fatRow && !waistRow && !weightRow) return null;
   const pp = monthPair(photos, today);
   return {
     fat: fatRow,
     waist: waistRow,
+    weight: weightRow,
     photos: pp ? { then: pp.then.id, now: pp.now.id } : null,
   };
+}
+
+/* Тренд ваги місяць тому → зараз, лише по днях зі зважуванням.
+   Підтримка: рух менший за поріг — «тримається». Набір: ріст від порогу. */
+function monthWeight(series, phase, today) {
+  const pair = monthPair(series.filter(p => p.weight != null), today);
+  if (!pair) return null;
+  const then = pair.then.trend, now = pair.now.trend, d = now - then;
+  const ok = phase === 'hold' ? Math.abs(d) < MONTH_WEIGHT_KG
+    : phase === 'gain' ? d >= MONTH_WEIGHT_KG - 1e-9
+    : false;
+  return ok ? { then, now, from: pair.then.date, kind: phase } : null;
+}
+
+/* ── відгук після обміру ──────────────────────────────────────
+ * На скільки сантиметрів зменшилось від минулого разу — або null, і
+ * тоді просто «збережено». Шия не рахується ніколи: її зменшення
+ * підіймає відсоток. Стегна — тільки на схудненні й підтримці: на
+ * наборі вони ростуть і від м'яза, тож їхнє «−» не обов'язково добра
+ * новина, а «+» — не погана. Ріст не показується в жодному етапі. */
+export function measureDrop(key, prev, v, phase = DEFAULT_PHASE) {
+  const keys = phase === 'gain' ? ['waist'] : ['waist', 'hips'];
+  if (!keys.includes(key) || prev == null || v == null) return null;
+  const down = prev - v;
+  return down >= 0.1 - 1e-9 ? down : null;
+}
+
+/* «разом» на «тренд»: яскраво — коли пройдене від першого зважування
+   видно в бік бодай одного прожитого напряму; інакше приглушено (не
+   червоне). На наборі після схуднення мінус лишається пройденим. */
+export function totalIsPassed(total, phase = DEFAULT_PHASE) {
+  if (total == null) return false;
+  return total < -0.2 || (phase === 'gain' && total > 0.2);
 }
 
 /* ── звичний день обмірів ─────────────────────────────────────
