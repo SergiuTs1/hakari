@@ -498,15 +498,16 @@ export function plateau({ series = [], weekly = [], fat = [], photos = [], phase
   }
   if (!since) return null;
 
-  /* Тренд жиру за той самий час — тільки якщо не виріс: у плато ця
-     цифра має підтримувати, а не додавати поганої новини. */
+  /* Тренд жиру за той самий час — тільки якщо не виріс зовсім (порівняння
+     з нулем, а не з порогом шуму): у плато ця цифра має підтримувати, а
+     не додавати поганої новини, навіть на десяту відсотка. */
   let fatRow = null;
   const fats = fat.slice().sort(byDate);
   if (fats.length) {
     let f0 = null;
     for (const p of fats) if (p.date <= since) f0 = p;
     const f1 = fats[fats.length - 1];
-    if (f0 && f1.date > since && f1.trend - f0.trend < MONTH_FAT_DROP) fatRow = { then: f0.trend, now: f1.trend };
+    if (f0 && f1.date > since && f1.trend <= f0.trend) fatRow = { then: f0.trend, now: f1.trend };
   }
 
   /* Фото: останнє до початку плато (не давніше за два тижні до нього) і

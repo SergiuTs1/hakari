@@ -459,23 +459,25 @@ function renderTrend() {
 
   /* рекомпозиція — на обох графіках: на вазі вона потрібна найбільше,
      бо саме там здається, що нічого не рухається */
-  const series = buildSeries(state.entries);
-  const recomp = isRecomposition(series, fat);
-  $('recomp').hidden = !recomp;
-  renderPlateau(recomp ? null : plateau({
-    series, weekly: state.weekly, fat, photos: state.photos, phase: phase(),
-  }));
+  $('recomp').hidden = !isRecomposition(buildSeries(state.entries), fat);
+  renderPlateau();
 }
 
 /* ── плато як подія (B-010) ──
    Тільки в «тренд», ніколи на «сьогодні». Якщо в цей же час є рядок
    рекомпозиції — показується він: рух є, просто не на вагах. Слова
-   спокійні: «стоять», а не «застряг»; пропозиція, а не вимога. */
-function renderPlateau(p) {
+   спокійні: «стоять», а не «застряг»; пропозиція, а не вимога. Без
+   числа днів: воно росло б щодня, поки нічого не рухається, — родич
+   стріку. Викликається і з renderPhotos(): видалене фото не має лишати
+   в парі відкликаний URL. */
+function renderPlateau() {
+  const fat = buildFatSeries(state.weekly, state.profile);
+  const series = buildSeries(state.entries);
+  const p = isRecomposition(series, fat) ? null
+    : plateau({ series, weekly: state.weekly, fat, photos: state.photos, phase: phase() });
   state.plateauPhotos = p?.photos ?? null;
   $('plateau').hidden = !p;
   if (!p) return;
-  $('plateau-days').textContent = `${p.days} ${plural(p.days, 'день', 'дні', 'днів')}`;
   $('plateau-fat').hidden = !p.fat;
   if (p.fat) $('k-plateau-fat').textContent = `${p.fat.then.toFixed(1)} → ${fmtPct(p.fat.now)}`;
   const a = p.photos && photoURL(p.photos.then);
@@ -1019,7 +1021,8 @@ function renderPhotos() {
     if (!seen.has(id)) { URL.revokeObjectURL(url); photoURLs.delete(id); }
   }
 
-  renderMonth();   // пара фото там бере ці самі URL; видалене фото не лишає битого знімка
+  renderMonth();     // пара фото там бере ці самі URL; видалене фото не лишає битого знімка
+  renderPlateau();   // те саме для пари фото в блоці плато
 }
 
 function findPhoto(id) {
@@ -1069,7 +1072,9 @@ function markPickedTiles() {
 }
 
 function showCompare() {
-  const [a, b] = state.comparePick.map(findPhoto).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
+  const picked = state.comparePick.map(findPhoto);
+  if (picked.length < 2 || picked.includes(null)) return;   // фото вже видалене
+  const [a, b] = picked.sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
   $('compare-a-img').src = photoURLs.get(a.id);
   $('compare-b-img').src = photoURLs.get(b.id);
   $('compare-a-date').textContent = fmtShort(a.date);

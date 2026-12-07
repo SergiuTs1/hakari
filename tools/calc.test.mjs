@@ -583,6 +583,12 @@ test('плато: тренд жиру за цей час — тільки якщ
   assert.deepEqual(p.fat, { then: f0.trend, now: 22.0 });
   const up = [{ date: d(33), trend: 22.0 }, { date: d(0), trend: 22.5 }];
   assert.equal(plateau({ series, weekly, fat: up }, T).fat, null);
+  // малий ріст у межах шуму — теж погана новина в плато, рядка немає
+  const upSmall = [{ date: d(40), trend: 22.0 }, { date: d(0), trend: 22.1 }];
+  assert.equal(plateau({ series, weekly, fat: upSmall }, T).fat, null);
+  // рівно на місці — показуємо: «тримається» не погана новина
+  const same = [{ date: d(40), trend: 22.0 }, { date: d(0), trend: 22.0 }];
+  assert.deepEqual(plateau({ series, weekly, fat: same }, T).fat, { then: 22.0, now: 22.0 });
   const photos = [{ id: 1, date: d(90) }, { id: 2, date: d(35) }, { id: 3, date: d(3) }];
   assert.deepEqual(plateau({ series, weekly, photos }, T).photos, { then: 2, now: 3 });
   // фото до плато надто давнє — пари немає

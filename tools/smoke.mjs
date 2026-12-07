@@ -242,12 +242,41 @@ async function checkPlateau(browser, url, scheme) {
   for (let i = 60; i >= 0; i--) await putRecord(page, 'daily', { date: isoAgo(i), weight: 80 });
   for (let i = 63; i >= 0; i -= 7) await putRecord(page, 'weekly', { date: isoAgo(i), neck: 38, waist: 90 });
   await go('trend');
-  const lead = (await page.locator('#plateau-days').textContent()).trim();
-  !(await isHidden(page.locator('#plateau'))) && /^\d+ (день|дні|днів)$/.test(lead)
-    ? pass(`плато в «тренд»: ${lead}`) : fail(`плато не видно («${lead}»)`);
   const words = (await page.locator('#plateau').textContent()).toLowerCase();
+  !(await isHidden(page.locator('#plateau')))
+    ? pass('плато в «тренд»') : fail('плато не видно');
+  !/\d/.test(await page.locator('.plateau__lead').textContent())
+    ? pass('у першому рядку плато немає числа днів') : fail('у першому рядку плато є число');
   !/застряг|не працює|!/.test(words) ? pass('у блоці плато немає «застряг» і знаків оклику') : fail('тривожні слова в блоці плато');
   await page.screenshot({ path: join(shots, `${scheme}-plateau.png`), fullPage: true });
+
+  // пара фото: до початку плато й учора; видалив свіже — блок перемальовується,
+  // тап по ньому не падає (Critic 2026-12-06)
+  await page.evaluate(async (dates) => {
+    const db = await import('/js/db.js');
+    for (const [date, color] of dates) {
+      const c = document.createElement('canvas');
+      c.width = 30; c.height = 40;
+      const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(0, 0, 30, 40);
+      const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg'));
+      await db.photos.add({ date, blob });
+    }
+  }, [[isoAgo(61), '#777'], [isoAgo(1), '#999']]);
+  await go('trend');
+  !(await isHidden(page.locator('#plateau-photos')))
+    ? pass('пара фото в блоці плато') : fail('пари фото в блоці плато немає');
+  await page.click('#nav [data-screen="log"]');
+  await page.locator('#photo-grid .photo-tile').first().click();   // найновіше зверху
+  await page.click('#photo-view-del');
+  await page.waitForTimeout(300);
+  await page.click('#nav [data-screen="trend"]');
+  await page.waitForTimeout(200);
+  (await isHidden(page.locator('#plateau-photos')))
+    ? pass('після видалення фото пара в плато зникла') : fail('після видалення фото пара в плато лишилась');
+  await page.locator('#plateau-photos').evaluate(b => b.click());   // навіть схована кнопка не має падати
+  await page.waitForTimeout(200);
+  !(await page.locator('#photo-compare').evaluate(d => d.open))
+    ? pass('тап по парі без фото нічого не відкриває') : fail('порівняння відкрилось без фото');
 
   await page.click('#nav [data-screen="today"]');
   const today = (await page.locator('#s-today').textContent()).toLowerCase();
