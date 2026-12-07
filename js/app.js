@@ -6,7 +6,7 @@ import {
   buildSeries, rateKgPerWeek, consistency, recentMap, daysSinceLast, marksTally, totalWeighins,
   rateWarning, isFlatRate, fmtRate, buildFatSeries, fatRatePerMonth,
   isRecomposition, usualWeekday, previousMeasure,
-  phaseAt, withPhase, measureDrop, totalIsPassed,
+  phaseAt, withPhase, measureDrop, totalIsPassed, plateau,
   CONSISTENCY_GOAL, FAST_LOSS_PCT, FAST_GAIN_PCT, MEASURE_STALE_DAYS,
 } from './calc.js';
 import { monthBack } from './calc.js';
@@ -18,7 +18,7 @@ const $ = id => document.getElementById(id);
 
 /* Версія коду. Піднімати разом з CACHE у sw.js — показується внизу «записи»,
    щоб з телефону було видно, що саме зараз працює. */
-const VERSION = 29;
+const VERSION = 30;
 
 /* стан у пам'яті: усе перемальовуємо з нього, щоб не смикати базу */
 const state = {
@@ -30,6 +30,7 @@ const state = {
   metric: 'kg',          // що на графіку «тренд»: 'kg' або 'fat'
   compareMode: false,
   monthPhotos: null,    // id пари фото «місяць тому → зараз» (B-007)
+  plateauPhotos: null,  // id пари фото «початок плато → зараз» (B-010)
   comparePick: [],
 };
 
@@ -459,6 +460,33 @@ function renderTrend() {
   /* рекомпозиція — на обох графіках: на вазі вона потрібна найбільше,
      бо саме там здається, що нічого не рухається */
   $('recomp').hidden = !isRecomposition(buildSeries(state.entries), fat);
+  renderPlateau();
+}
+
+/* ── плато як подія (B-010) ──
+   Тільки в «тренд», ніколи на «сьогодні». Якщо в цей же час є рядок
+   рекомпозиції — показується він: рух є, просто не на вагах. Слова
+   спокійні: «стоять», а не «застряг»; пропозиція, а не вимога. Без
+   числа днів: воно росло б щодня, поки нічого не рухається, — родич
+   стріку. Викликається і з renderPhotos(): видалене фото не має лишати
+   в парі відкликаний URL. */
+function renderPlateau() {
+  const fat = buildFatSeries(state.weekly, state.profile);
+  const series = buildSeries(state.entries);
+  const p = isRecomposition(series, fat) ? null
+    : plateau({ series, weekly: state.weekly, fat, photos: state.photos, phase: phase() });
+  state.plateauPhotos = p?.photos ?? null;
+  $('plateau').hidden = !p;
+  if (!p) return;
+  $('plateau-fat').hidden = !p.fat;
+  if (p.fat) $('k-plateau-fat').textContent = `${p.fat.then.toFixed(1)} → ${fmtPct(p.fat.now)}`;
+  const a = p.photos && photoURL(p.photos.then);
+  const b = p.photos && photoURL(p.photos.now);
+  $('plateau-photos').hidden = !(a && b);
+  if (a && b) {
+    $('plateau-a-img').src = a;
+    $('plateau-b-img').src = b;
+  }
 }
 
 /* позначки фото під лінією графіка: тап відкриває знімок */
@@ -847,12 +875,28 @@ const PHOTO_QUALITY = 0.82;
 /* URL-и для <img src>, по одному на id; ревокуються, коли фото
    зникає з вибірки — інакше кожен перерендер зʼїдає ще памʼяті. */
 const photoURLs = new Map();
+
+/* URL фото за id, створюється за потреби: «тренд» малюється раніше за
+   галерею, тож мініатюри плато не можуть чекати renderPhotos(). */
+function photoURL(id) {
+  let url = photoURLs.get(id);
+  const p = url ? null : findPhoto(id);
+  if (p) { url = URL.createObjectURL(p.blob); photoURLs.set(id, url); }
+  return url;
+}
 let viewedPhotoId = null;
 
 function bindPhotos() {
   $('photo-add').addEventListener('click', () => $('photo-file').click());
   $('photo-file').addEventListener('change', onPhotoFile);
   $('photo-compare-toggle').addEventListener('click', togglePhotoCompare);
+  $('plateau-photos').addEventListener('click', () => {
+    const { then, now } = state.plateauPhotos || {};
+    if (then == null || now == null) return;
+    state.comparePick = [then, now];
+    showCompare();
+    state.comparePick = [];
+  });
   $('month-photos').addEventListener('click', () => {
     const { then, now } = state.monthPhotos || {};
     if (then == null || now == null) return;
@@ -977,7 +1021,8 @@ function renderPhotos() {
     if (!seen.has(id)) { URL.revokeObjectURL(url); photoURLs.delete(id); }
   }
 
-  renderMonth();   // пара фото там бере ці самі URL; видалене фото не лишає битого знімка
+  renderMonth();     // пара фото там бере ці самі URL; видалене фото не лишає битого знімка
+  renderPlateau();   // те саме для пари фото в блоці плато
 }
 
 function findPhoto(id) {
@@ -1027,7 +1072,9 @@ function markPickedTiles() {
 }
 
 function showCompare() {
-  const [a, b] = state.comparePick.map(findPhoto).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
+  const picked = state.comparePick.map(findPhoto);
+  if (picked.length < 2 || picked.includes(null)) return;   // фото вже видалене
+  const [a, b] = picked.sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
   $('compare-a-img').src = photoURLs.get(a.id);
   $('compare-b-img').src = photoURLs.get(b.id);
   $('compare-a-date').textContent = fmtShort(a.date);

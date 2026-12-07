@@ -435,6 +435,93 @@ export function totalIsPassed(total, phase = DEFAULT_PHASE) {
   return total < -0.2 || (phase === 'gain' && total > 0.2);
 }
 
+/* ── плато як подія (B-010, D-008, D-009) ────────────────────
+ *
+ * Найризиковіший момент — коли вага й талія стоять: саме тоді хочеться
+ * кинути. Плато тут — подія з поясненням, а не провал: застосунок помічає
+ * його й спокійно показує, що кажуть тренд жиру й фото за той самий час.
+ *
+ * Умова: на схудненні (на підтримці рівний тренд — це успіх, на наборі —
+ * інша історія) тренд ваги за ≥ 21 день не відходить від початкового
+ * більше ніж на ±0.3 кг, а талія — на ±0.5 см (межа похибки стрічки), і
+ * обидва ряди свіжі. Пороги грубі навмисно, як у рекомпозиції.
+ *
+ * Перші шість тижнів плато не буває: EMA ще розганяється й занижує темп
+ * (аудит 2026-12-02: рівні −0.5 кг/тиж після 21 дня показуються як
+ * −0.31, після 42 — як −0.48), тож «стоїть» там — артефакт формули.
+ *
+ * Початок плато — найдавніший день, від якого умова ще тримається
+ * (не далі за PLATEAU_MAX_DAYS): «за цей час» має означати весь час.
+ */
+
+export const PLATEAU_DAYS = 21;
+export const PLATEAU_KG = 0.3;          // кг тренду — «вага стоїть»
+export const PLATEAU_WAIST_CM = 0.5;    // см — межа похибки стрічки
+export const PLATEAU_WARMUP_DAYS = 42;  // EMA розганяється — до того мовчимо
+const PLATEAU_MAX_DAYS = 180;
+
+/** Чи стоять вага й талія від дня `start` до сьогодні. */
+function flatSince(start, series, waists) {
+  const i = series.findIndex(p => p.date === start);
+  if (i < 0) return false;
+  const base = series[i].trend;
+  for (let j = i; j < series.length; j++) {
+    if (Math.abs(series[j].trend - base) > PLATEAU_KG + 1e-9) return false;
+  }
+  let w0 = null;
+  for (const r of waists) if (r.date <= start) w0 = r;
+  if (!w0 || daysBetween(w0.date, start) >= MEASURE_STALE_DAYS) return false;   // на початку теж треба обмір
+  const after = waists.filter(r => r.date > start);
+  if (!after.length) return false;
+  return after.every(r => Math.abs(r.waist - w0.waist) <= PLATEAU_WAIST_CM + 1e-9);
+}
+
+/**
+ * @returns null, якщо плато немає; інакше
+ *   { since, days, fat: {then, now} | null, photos: {then, now} (id) | null }
+ */
+export function plateau({ series = [], weekly = [], fat = [], photos = [], phase = DEFAULT_PHASE } = {}, today = todayISO()) {
+  if (phase !== 'cut') return null;
+  const weighed = series.filter(p => p.weight != null);
+  if (!weighed.length) return null;
+  if (daysBetween(weighed[0].date, today) < PLATEAU_WARMUP_DAYS) return null;
+  if (daysBetween(weighed[weighed.length - 1].date, today) >= MEASURE_STALE_DAYS) return null;
+
+  const waists = weekly.filter(r => typeof r.waist === 'number').sort(byDate);
+  if (!waists.length || daysBetween(waists[waists.length - 1].date, today) >= MEASURE_STALE_DAYS) return null;
+
+  let since = null;
+  for (let k = PLATEAU_DAYS; k <= PLATEAU_MAX_DAYS; k++) {
+    const start = addDays(today, -k);
+    if (start < weighed[0].date || !flatSince(start, series, waists)) break;
+    since = start;
+  }
+  if (!since) return null;
+
+  /* Тренд жиру за той самий час — тільки якщо не виріс зовсім (порівняння
+     з нулем, а не з порогом шуму): у плато ця цифра має підтримувати, а
+     не додавати поганої новини, навіть на десяту відсотка. */
+  let fatRow = null;
+  const fats = fat.slice().sort(byDate);
+  if (fats.length) {
+    let f0 = null;
+    for (const p of fats) if (p.date <= since) f0 = p;
+    const f1 = fats[fats.length - 1];
+    if (f0 && f1.date > since && f1.trend <= f0.trend) fatRow = { then: f0.trend, now: f1.trend };
+  }
+
+  /* Фото: останнє до початку плато (не давніше за два тижні до нього) і
+     найновіше після — те, що стрічка може не побачити. */
+  let pics = null;
+  const ps = photos.slice().sort(byDate);
+  let p0 = null;
+  for (const p of ps) if (p.date <= since && daysBetween(p.date, since) <= 14) p0 = p;
+  const p1 = ps[ps.length - 1];
+  if (p0 && p1 && p1.date > since) pics = { then: p0.id, now: p1.id };
+
+  return { since, days: daysBetween(since, today), fat: fatRow, photos: pics };
+}
+
 /* ── звичний день обмірів ─────────────────────────────────────
  * День тижня, у який найчастіше міряються. Застосунок його не
  * призначає й ніколи не каже «пропущено» — він лише помічає ритм,
