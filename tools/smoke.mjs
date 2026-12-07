@@ -297,6 +297,72 @@ async function checkPlateau(browser, url, scheme) {
   await ctx.close();
 }
 
+/* Два тижні підтримки з плато (B-015): тап → підтримка, блок плато
+   зникає, у «записи» дата повернення; минули 14 днів, застосунок не
+   відкривали — при відкритті етап знову схуднення, записаний датою
+   повернення, і одне тихе повідомлення. Числа вигадані. */
+async function checkHoldBreak(browser, url, scheme) {
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, colorScheme: scheme });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => fail(`помилка сторінки: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error') fail(`помилка в консолі: ${m.text()}`); });
+  await page.goto(url, { waitUntil: 'networkidle' });
+  const phases = () => page.evaluate(async () => (await import('/js/db.js')).getProfile().then(p => p.phases));
+
+  for (let i = 60; i >= 0; i--) await putRecord(page, 'daily', { date: isoAgo(i), weight: 80 });
+  for (let i = 63; i >= 0; i -= 7) await putRecord(page, 'weekly', { date: isoAgo(i), neck: 38, waist: 90 });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.click('#nav [data-screen="trend"]');
+  await page.waitForTimeout(200);
+  !(await isHidden(page.locator('#plateau-hold')))
+    ? pass('у блоці плато кнопка «два тижні підтримки»') : fail('кнопки підтримки в плато немає');
+  await page.click('#plateau-hold');
+  await page.waitForTimeout(300);
+  const after = await phases();
+  const last = after?.[after.length - 1];
+  last?.phase === 'hold' && last.date === isoAgo(0) && last.until === isoAgo(-14)
+    ? pass('тап: підтримка з сьогодні, повернення через 14 днів') : fail(`історія етапів ${JSON.stringify(after)}`);
+  (await isHidden(page.locator('#plateau')))
+    ? pass('на підтримці блок плато зник') : fail('блок плато лишився на підтримці');
+  await page.click('#nav [data-screen="log"]');
+  await page.locator('#fold-profile').evaluate(el => { el.open = true; });
+  const note = (await page.locator('#p-phase-note').textContent()).trim();
+  !(await isHidden(page.locator('#p-phase-note'))) && note.startsWith('схуднення повернеться само')
+    ? pass(`у «записи»: ${note}`) : fail(`підпису про повернення немає («${note}»)`);
+  await page.screenshot({ path: join(shots, `${scheme}-hold-break.png`), fullPage: true });
+
+  // минуло 20 днів, застосунок не відкривали з 14-го
+  await page.evaluate(async ([a, b]) => (await import('/js/db.js')).setProfile({ phases: [{ date: a, phase: 'hold', until: b }] }),
+    [isoAgo(20), isoAgo(6)]);
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(200);
+  const msg = (await page.locator('#toast').textContent()).trim();
+  const back = await phases();
+  back.length === 2 && back[1].phase === 'cut' && back[1].date === isoAgo(6)
+    ? pass('повернення записане датою 14-го дня') : fail(`історія після повернення ${JSON.stringify(back)}`);
+  msg.includes('схуднення') && !/робот|!/.test(msg)
+    ? pass(`тихе повідомлення: ${msg}`) : fail(`повідомлення «${msg}»`);
+  (await isHidden(page.locator('#p-phase-note')))
+    ? pass('після повернення підпису немає') : fail('підпис про повернення лишився');
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(200);
+  (await phases()).length === 2 && !(await page.locator('#toast').textContent()).includes('позаду')
+    ? pass('удруге повернення не пишеться й не повідомляється') : fail('повернення повторилось');
+
+  // ручне перемикання під час перерви скасовує автоповернення
+  await page.evaluate(async ([a, b]) => (await import('/js/db.js')).setProfile({ phases: [{ date: a, phase: 'hold', until: b }] }),
+    [isoAgo(3), isoAgo(-11)]);
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.click('#nav [data-screen="log"]');
+  await page.locator('#fold-profile').evaluate(el => { el.open = true; });
+  await page.click('#p-phase [data-phase="gain"]');
+  await page.waitForTimeout(300);
+  (await isHidden(page.locator('#p-phase-note')))
+    ? pass('ручне перемикання прибирає автоповернення') : fail('після ручного перемикання підпис лишився');
+  await ctx.close();
+}
+
 /* Бекап (B-012): позначка «збережено» — тільки після успішного share().
    Аркуш «Поділитись» підмінено: спершу його закривають (AbortError), потім
    ділиться успішно. Справжній аркуш iOS у Chromium не відтворити. */
@@ -473,6 +539,7 @@ try {
     await checkFlat(browser, url, scheme);
     await checkPhase(browser, url, scheme);
     await checkPlateau(browser, url, scheme);
+    await checkHoldBreak(browser, url, scheme);
   }
 } catch (e) {
   fail(`перевірка обірвалась: ${e.message}`);

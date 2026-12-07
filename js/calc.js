@@ -189,14 +189,18 @@ export const DEFAULT_PHASE = 'cut';
 
 const okPhase = p => PHASES.includes(p);
 
-/** Етап на дату `date` за історією переходів. */
+/** Етап на дату `date` за історією переходів. Підтримка з датою
+    повернення (`until`, B-015) після цієї дати вже схуднення — навіть
+    якщо запис про повернення ще не зроблено. */
 export function phaseAt(log, date = todayISO()) {
-  let phase = DEFAULT_PHASE;
-  if (!Array.isArray(log)) return phase;
+  let last = null;
+  if (!Array.isArray(log)) return DEFAULT_PHASE;
   for (const r of log.filter(r => r && okPhase(r.phase) && r.date).sort(byDate)) {
-    if (r.date <= date) phase = r.phase;
+    if (r.date <= date) last = r;
   }
-  return phase;
+  if (!last) return DEFAULT_PHASE;
+  if (last.phase === 'hold' && last.until && last.until <= date) return 'cut';
+  return last.phase;
 }
 
 /** Нова історія після перемикання на `phase` у день `date`.
@@ -206,6 +210,49 @@ export function withPhase(log, phase, date = todayISO()) {
   if (!okPhase(phase)) return prev;
   if (phaseAt(prev, date) === phase) return prev;
   return [...prev.sort(byDate), { date, phase }];
+}
+
+/* ── два тижні підтримки з плато (B-015, D-009) ───────────────
+ *
+ * MATADOR (Byrne et al., 2018): чергування двох тижнів дефіциту й двох
+ * тижнів підтримки дало більше втрати жиру й краще її втримання. Тому
+ * в блоці плато — один тап: етап стає підтримкою з датою повернення
+ * (`until`), а через 14 днів застосунок сам повертає схуднення. Якщо
+ * застосунок у той день не відкривали, повернення записується при
+ * першому відкритті, але датою `until`: історія етапів має бути
+ * правдивою, а не «коли я згадав». Ручне перемикання етапу додає новий
+ * запис — тоді `until` старого вже не останній і нічого не робить.
+ */
+
+export const HOLD_BREAK_DAYS = 14;
+
+/** Історія після тапу «два тижні підтримки» в день `date`. */
+export function withHoldBreak(log, date = todayISO()) {
+  const prev = (Array.isArray(log) ? log : []).filter(r => r && okPhase(r.phase) && r.date && r.date < date);
+  return [...prev.sort(byDate), { date, phase: 'hold', until: addDays(date, HOLD_BREAK_DAYS) }];
+}
+
+/** Останній запис історії, якщо це запланована підтримка; інакше null. */
+function holdBreak(log) {
+  if (!Array.isArray(log)) return null;
+  const valid = log.filter(r => r && okPhase(r.phase) && r.date).sort(byDate);
+  const last = valid[valid.length - 1];
+  return last && last.phase === 'hold' && last.until ? last : null;
+}
+
+/** Дата автоповернення, поки підтримка триває (на `today`), інакше null. */
+export function holdUntil(log, today = todayISO()) {
+  const b = holdBreak(log);
+  return b && b.date <= today && today < b.until ? b.until : null;
+}
+
+/** Якщо два тижні минули, а повернення ще не записане, — нова історія із
+    записом {date: until, phase: 'cut'}; інакше null (нічого не робити). */
+export function dueReturn(log, today = todayISO()) {
+  const b = holdBreak(log);
+  if (!b || b.until > today) return null;
+  const valid = log.filter(r => r && okPhase(r.phase) && r.date).sort(byDate);
+  return [...valid, { date: b.until, phase: 'cut' }];
 }
 
 /* ── склад тіла: US Navy ──────────────────────────────────────

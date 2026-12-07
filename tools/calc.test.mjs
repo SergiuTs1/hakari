@@ -594,3 +594,46 @@ test('плато: тренд жиру за цей час — тільки якщ
   // фото до плато надто давнє — пари немає
   assert.equal(plateau({ series, weekly, photos: [{ id: 1, date: d(90) }, { id: 3, date: d(3) }] }, T).photos, null);
 });
+
+/* ── два тижні підтримки з плато (B-015) ── */
+import { withHoldBreak, holdUntil, dueReturn, HOLD_BREAK_DAYS } from '../js/calc.js';
+
+test('підтримка з плато: один тап — підтримка з датою повернення через 14 днів', () => {
+  assert.equal(HOLD_BREAK_DAYS, 14);
+  const log = withHoldBreak([{ date: d(100), phase: 'gain' }, { date: d(50), phase: 'cut' }], d(0));
+  assert.deepEqual(log[log.length - 1], { date: d(0), phase: 'hold', until: addDays(T, 14) });
+  assert.equal(phaseAt(log, T), 'hold');
+  assert.equal(holdUntil(log, T), addDays(T, 14));
+  assert.equal(dueReturn(log, addDays(T, 13)), null);            // ще триває
+  assert.equal(phaseAt(log, addDays(T, 13)), 'hold');
+});
+
+test('підтримка з плато: на 14-й день схуднення, записане датою повернення', () => {
+  const log = withHoldBreak([], d(14));
+  assert.equal(phaseAt(log, T), 'cut');                           // навіть до запису
+  assert.equal(holdUntil(log, T), null);
+  const back = dueReturn(log, T);
+  assert.deepEqual(back[back.length - 1], { date: T, phase: 'cut' });
+  assert.equal(dueReturn(back, T), null);                         // удруге нічого
+});
+
+test('підтримка з плато: не відкривали тиждень після — повернення датою 14-го дня', () => {
+  const log = withHoldBreak([], d(21));
+  const back = dueReturn(log, T);
+  assert.deepEqual(back[back.length - 1], { date: d(7), phase: 'cut' });
+  assert.equal(phaseAt(back, d(8)), 'hold');                      // історія правдива й заднім числом
+  assert.equal(phaseAt(back, d(7)), 'cut');
+});
+
+test('підтримка з плато: ручне перемикання скасовує автоповернення', () => {
+  const log = withHoldBreak([], d(5));
+  const gain = withPhase(log, 'gain', d(2));
+  assert.equal(holdUntil(gain, T), null);
+  assert.equal(dueReturn(gain, addDays(T, 30)), null);
+  assert.equal(phaseAt(gain, addDays(T, 30)), 'gain');
+  // передумав того ж дня — запис підтримки зникає зовсім
+  assert.deepEqual(withPhase(withHoldBreak([], T), 'cut', T), []);
+  // звичайна підтримка без дати повернення сама не закінчується
+  assert.equal(dueReturn([{ date: d(60), phase: 'hold' }], T), null);
+  assert.equal(phaseAt([{ date: d(60), phase: 'hold' }], T), 'hold');
+});
