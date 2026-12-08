@@ -687,3 +687,20 @@ test('плато: після ручного «підтримка → схудн�
   const phases2 = [{ date: d(60), phase: 'hold' }, { date: d(25), phase: 'cut' }];
   assert.equal(plateau({ series, weekly, phases: phases2 }, T).since, d(25));
 });
+
+/* ── поведінка поруч із плато (B-011) ── */
+test('marksTally: довільний період з пропусками — лише дні всередині', () => {
+  const entries = [
+    { date: d(40), protein: true, trained: true },   // до періоду — не рахується
+    { date: d(30), protein: true },                   // перший день періоду (31 день до T включно)
+    { date: d(20), trained: true },
+    { date: d(12), protein: true, trained: true },
+    // тиждень без жодного запису
+    { date: d(2), weight: 80 },                       // зважився, без позначок
+    { date: d(0), protein: true },
+    { date: addDays(T, 1), protein: true, trained: true },   // після кінця — ні
+  ];
+  assert.deepEqual(marksTally(entries, 31, T), { protein: 3, trained: 2, days: 31 });
+  assert.deepEqual(marksTally(entries, 30, T), { protein: 2, trained: 2, days: 30 });
+  assert.deepEqual(marksTally([], 21, T), { protein: 0, trained: 0, days: 21 });
+});

@@ -162,6 +162,16 @@
       <span class="label">тренд жиру за цей час</span>
       <span class="kv__v" id="k-plateau-fat"></span>
     </div>
+    <!-- Поведінка поруч із результатом (B-011): вага каже «стоїть», а дні з
+         білком і тренуванням — що своя частина робилась. Ті самі правила, що
+         в «за тиждень»: без знаменника, нуль ховається, обидва нулі — рядка нема. -->
+    <p class="tally" id="plateau-marks" hidden>
+      <span class="label">за цей час</span>
+      <span class="tally__marks">
+        <span class="tally__cell" id="plateau-protein">білок<b></b></span>
+        <span class="tally__cell" id="plateau-trained">тренування<b></b></span>
+      </span>
+    </p>
     <button class="month__photos" id="plateau-photos" aria-label="порівняти фото з початку і зараз" hidden>
       <img id="plateau-a-img" alt="">
       <img id="plateau-b-img" alt="">
