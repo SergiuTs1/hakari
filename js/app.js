@@ -7,6 +7,7 @@ import {
   rateWarning, isFlatRate, fmtRate, buildFatSeries, fatRatePerMonth,
   isRecomposition, usualWeekday, previousMeasure,
   phaseAt, withPhase, measureDrop, totalIsPassed, plateau,
+  withHoldBreak, holdUntil, dueReturn,
   CONSISTENCY_GOAL, FAST_LOSS_PCT, FAST_GAIN_PCT, MEASURE_STALE_DAYS,
 } from './calc.js';
 import { monthBack } from './calc.js';
@@ -18,7 +19,7 @@ const $ = id => document.getElementById(id);
 
 /* Версія коду. Піднімати разом з CACHE у sw.js — показується внизу «записи»,
    щоб з телефону було видно, що саме зараз працює. */
-const VERSION = 30;
+const VERSION = 31;
 
 /* стан у пам'яті: усе перемальовуємо з нього, щоб не смикати базу */
 const state = {
@@ -49,6 +50,8 @@ async function init() {
   state.weekly = await db.weekly.all();
   state.photos = await db.photos.all();
 
+  const returned = await applyDueReturn();
+
   bindNav();
   bindEntry();
   bindTrend();
@@ -58,6 +61,7 @@ async function init() {
   $('version').textContent = `версія ${VERSION}`;
   showDay();
   renderAll();
+  if (returned) toastReturn();
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') refreshIfNewDay();
@@ -80,10 +84,27 @@ function showDay() {
   $('kou-name').textContent = currentKou().name;
 }
 
-function refreshIfNewDay() {
+async function refreshIfNewDay() {
   if (todayISO() === shownDay) return;
+  const returned = await applyDueReturn();
   showDay();
   renderAll();
+  if (returned) toastReturn();
+}
+
+/* ── повернення після двох тижнів підтримки (B-015) ──
+   Записується при першому відкритті після дати повернення, датою цієї
+   дати. Одне тихе повідомлення — без «час повертатись до роботи». */
+async function applyDueReturn() {
+  const phases = dueReturn(state.profile.phases, todayISO());
+  if (!phases) return false;
+  state.profile = { ...state.profile, phases };
+  await db.setProfile({ phases });
+  return true;
+}
+
+function toastReturn() {
+  toast('два тижні підтримки позаду, етап знову схуднення', 4000);
 }
 
 /* ── вкладка браузера замість іконки ──────────────────────────
@@ -474,7 +495,7 @@ function renderPlateau() {
   const fat = buildFatSeries(state.weekly, state.profile);
   const series = buildSeries(state.entries);
   const p = isRecomposition(series, fat) ? null
-    : plateau({ series, weekly: state.weekly, fat, photos: state.photos, phase: phase() });
+    : plateau({ series, weekly: state.weekly, fat, photos: state.photos, phase: phase(), phases: state.profile.phases });
   state.plateauPhotos = p?.photos ?? null;
   $('plateau').hidden = !p;
   if (!p) return;
@@ -487,6 +508,16 @@ function renderPlateau() {
     $('plateau-a-img').src = a;
     $('plateau-b-img').src = b;
   }
+}
+
+/* Один тап з блоку плато: підтримка на два тижні, далі схуднення само.
+   Плато показується тільки на схудненні, тож після тапу блок зникає. */
+async function startHoldBreak() {
+  const phases = withHoldBreak(state.profile.phases, todayISO());
+  state.profile = { ...state.profile, phases };
+  await db.setProfile({ phases });
+  renderAll();
+  toast(`підтримка до ${fmtShort(holdUntil(phases, todayISO()))}`, 3000);
 }
 
 /* позначки фото під лінією графіка: тап відкриває знімок */
@@ -785,6 +816,10 @@ function renderLog() {
   for (const b of $('p-phase').children) {
     b.setAttribute('aria-checked', String(b.dataset.phase === ph));
   }
+  /* дата, а не «залишилось N днів»: це не відлік, а відповідь на «а що далі» */
+  const until = holdUntil(state.profile.phases, todayISO());
+  $('p-phase-note').hidden = !until;
+  if (until) $('p-phase-note').textContent = `схуднення повернеться само ${fmtShort(until)}`;
   for (const b of $('p-sex').children) {
     b.setAttribute('aria-checked', String(b.dataset.sex === state.profile.sex));
   }
@@ -890,6 +925,7 @@ function bindPhotos() {
   $('photo-add').addEventListener('click', () => $('photo-file').click());
   $('photo-file').addEventListener('change', onPhotoFile);
   $('photo-compare-toggle').addEventListener('click', togglePhotoCompare);
+  $('plateau-hold').addEventListener('click', startHoldBreak);
   $('plateau-photos').addEventListener('click', () => {
     const { then, now } = state.plateauPhotos || {};
     if (then == null || now == null) return;

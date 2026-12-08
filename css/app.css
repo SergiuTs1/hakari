@@ -650,3 +650,4 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 .plateau { padding: 20px 0 4px; }
 .plateau__lead { text-align: center; font-size: 14px; line-height: 1.8; color: var(--fg); margin: 0 0 8px; }
 .plateau__text { font-size: 13px; line-height: 1.8; color: var(--fg-dim); margin: 12px 0 0; }
+.plateau__hold { margin-top: 8px; border-top: 1px solid var(--hairline); }

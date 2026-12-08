@@ -594,3 +594,96 @@ test('плато: тренд жиру за цей час — тільки якщ
   // фото до плато надто давнє — пари немає
   assert.equal(plateau({ series, weekly, photos: [{ id: 1, date: d(90) }, { id: 3, date: d(3) }] }, T).photos, null);
 });
+
+/* ── два тижні підтримки з плато (B-015) ── */
+import { withHoldBreak, holdUntil, dueReturn, HOLD_BREAK_DAYS } from '../js/calc.js';
+
+test('підтримка з плато: один тап — підтримка з датою повернення через 14 днів', () => {
+  assert.equal(HOLD_BREAK_DAYS, 14);
+  const log = withHoldBreak([{ date: d(100), phase: 'gain' }, { date: d(50), phase: 'cut' }], d(0));
+  assert.deepEqual(log[log.length - 1], { date: d(0), phase: 'hold', until: addDays(T, 14) });
+  assert.equal(phaseAt(log, T), 'hold');
+  assert.equal(holdUntil(log, T), addDays(T, 14));
+  assert.equal(dueReturn(log, addDays(T, 13)), null);            // ще триває
+  assert.equal(phaseAt(log, addDays(T, 13)), 'hold');
+});
+
+test('підтримка з плато: на 14-й день схуднення, записане датою повернення', () => {
+  const log = withHoldBreak([], d(14));
+  assert.equal(phaseAt(log, T), 'cut');                           // навіть до запису
+  assert.equal(holdUntil(log, T), null);
+  const back = dueReturn(log, T);
+  assert.deepEqual(back[back.length - 1], { date: T, phase: 'cut' });
+  assert.equal(dueReturn(back, T), null);                         // удруге нічого
+});
+
+test('підтримка з плато: не відкривали тиждень після — повернення датою 14-го дня', () => {
+  const log = withHoldBreak([], d(21));
+  const back = dueReturn(log, T);
+  assert.deepEqual(back[back.length - 1], { date: d(7), phase: 'cut' });
+  assert.equal(phaseAt(back, d(8)), 'hold');                      // історія правдива й заднім числом
+  assert.equal(phaseAt(back, d(7)), 'cut');
+});
+
+test('підтримка з плато: ручне перемикання скасовує автоповернення', () => {
+  const log = withHoldBreak([], d(5));
+  const gain = withPhase(log, 'gain', d(2));
+  assert.equal(holdUntil(gain, T), null);
+  assert.equal(dueReturn(gain, addDays(T, 30)), null);
+  assert.equal(phaseAt(gain, addDays(T, 30)), 'gain');
+  // передумав того ж дня — запис підтримки зникає зовсім
+  assert.deepEqual(withPhase(withHoldBreak([], T), 'cut', T), []);
+  // звичайна підтримка без дати повернення сама не закінчується
+  assert.equal(dueReturn([{ date: d(60), phase: 'hold' }], T), null);
+  assert.equal(phaseAt([{ date: d(60), phase: 'hold' }], T), 'hold');
+});
+
+/* ── вікно плато не захоплює підтримку (B-015, Critic 2026-12-07) ── */
+import { cutSince } from '../js/calc.js';
+
+test('cutSince: останній перехід на схуднення — запис або until підтримки', () => {
+  assert.equal(cutSince([], T), null);                               // схуднення від початку
+  assert.equal(cutSince(undefined, T), null);
+  assert.equal(cutSince([{ date: d(60), phase: 'cut' }], T), null);  // cut → cut — не перехід
+  assert.equal(cutSince([{ date: d(60), phase: 'hold' }, { date: d(30), phase: 'cut' }], T), d(30));
+  assert.equal(cutSince([{ date: d(60), phase: 'gain' }], T), null); // зараз не схуднення
+  // запланована підтримка: повернення ще не записане — день until
+  assert.equal(cutSince(withHoldBreak([], d(20)), T), d(6));
+  // і вже записане dueReturn — той самий день
+  assert.equal(cutSince(dueReturn(withHoldBreak([], d(20)), T), T), d(6));
+  // підтримка ще триває — не схуднення
+  assert.equal(cutSince(withHoldBreak([], d(5)), T), null);
+  // ручне перемикання до until — until нічого не робить
+  const manual = withPhase(withHoldBreak([], d(20)), 'gain', d(10));
+  assert.equal(cutSince(manual, T), null);
+  assert.equal(cutSince(withPhase(manual, 'cut', d(3)), T), d(3));
+});
+
+test('плато: у день повернення з підтримки — немає; через 21 рівний день — є', () => {
+  // 120 днів рівно (тренд і талія стоять), з них останні 14 — підтримка з плато
+  const flat = () => 80, waistFlat = () => 90;
+  const args = (n, phases, today) => ({
+    series: dense(n, flat).map(p => ({ ...p, date: addDays(p.date, daysBetween(T, today)) })),
+    weekly: waistEvery7(n + 3, waistFlat).map(r => ({ ...r, date: addDays(r.date, daysBetween(T, today)) })),
+    phases,
+  });
+  const log = withHoldBreak([], d(14));                 // тап 14 днів тому → повернення сьогодні
+  assert.equal(phaseAt(log, T), 'cut');
+  assert.equal(plateau(args(120, log, T), T), null);    // по колу не пропонуємо
+  assert.equal(plateau(args(120, dueReturn(log, T), T), T), null);
+  const later20 = addDays(T, 20), later21 = addDays(T, 21);
+  assert.equal(plateau(args(120, log, later20), later20), null);
+  const p = plateau(args(120, log, later21), later21);
+  assert.ok(p);
+  assert.equal(p.since, T);                              // вікно від повернення, не раніше
+  // без історії етапів — як раніше: плато на весь рівний відрізок
+  assert.ok(plateau(args(120, [], T), T).days > 21);
+});
+
+test('плато: після ручного «підтримка → схуднення» вікно теж обрізане', () => {
+  const series = dense(90, () => 80), weekly = waistEvery7(93, () => 90);
+  const phases = [{ date: d(60), phase: 'hold' }, { date: d(10), phase: 'cut' }];
+  assert.equal(plateau({ series, weekly, phases }, T), null);
+  const phases2 = [{ date: d(60), phase: 'hold' }, { date: d(25), phase: 'cut' }];
+  assert.equal(plateau({ series, weekly, phases: phases2 }, T).since, d(25));
+});
