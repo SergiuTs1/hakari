@@ -344,6 +344,12 @@ async function checkHoldBreak(browser, url, scheme) {
     ? pass(`тихе повідомлення: ${msg}`) : fail(`повідомлення «${msg}»`);
   (await isHidden(page.locator('#p-phase-note')))
     ? pass('після повернення підпису немає') : fail('підпис про повернення лишився');
+  // вага й талія стояли всі 60 днів, але тижні підтримки у вікно плато не
+  // входять: у день повернення «тренд» не пропонує ще дві тижні по колу
+  await page.click('#nav [data-screen="trend"]');
+  await page.waitForTimeout(200);
+  (await isHidden(page.locator('#plateau')))
+    ? pass('після повернення блоку плато немає (вікно від повернення)') : fail('після повернення плато знову пропонує підтримку');
 
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForTimeout(200);

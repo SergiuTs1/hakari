@@ -495,7 +495,7 @@ function renderPlateau() {
   const fat = buildFatSeries(state.weekly, state.profile);
   const series = buildSeries(state.entries);
   const p = isRecomposition(series, fat) ? null
-    : plateau({ series, weekly: state.weekly, fat, photos: state.photos, phase: phase() });
+    : plateau({ series, weekly: state.weekly, fat, photos: state.photos, phase: phase(), phases: state.profile.phases });
   state.plateauPhotos = p?.photos ?? null;
   $('plateau').hidden = !p;
   if (!p) return;

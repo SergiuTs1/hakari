@@ -255,6 +255,30 @@ export function dueReturn(log, today = todayISO()) {
   return [...valid, { date: b.until, phase: 'cut' }];
 }
 
+/** День, з якого на `today` безперервно триває схуднення: останній
+    перехід на нього — запис `cut` після іншого етапу або `until`
+    запланованої підтримки (навіть ще не записаний). null — схуднення від
+    самого початку історії. Вікна в минуле (плато) обрізаються цим днем:
+    рівна вага на підтримці — успіх (D-009), а не «стоїть на схудненні». */
+export function cutSince(log, today = todayISO()) {
+  if (!Array.isArray(log)) return null;
+  const valid = log.filter(r => r && okPhase(r.phase) && r.date && r.date <= today).sort(byDate);
+  const events = [];
+  valid.forEach((r, i) => {
+    events.push({ date: r.date, phase: r.phase });
+    const next = valid[i + 1];
+    if (r.phase === 'hold' && r.until && r.until <= today && (!next || r.until < next.date)) {
+      events.push({ date: r.until, phase: 'cut' });
+    }
+  });
+  let cur = DEFAULT_PHASE, from = null;
+  for (const e of events) {
+    if (e.phase === 'cut' && cur !== 'cut') from = e.date;
+    cur = e.phase;
+  }
+  return cur === 'cut' ? from : null;
+}
+
 /* ── склад тіла: US Navy ──────────────────────────────────────
  *
  * Абсолютна похибка методу — близько ±3–4% жиру: щоб знати точну
@@ -499,6 +523,9 @@ export function totalIsPassed(total, phase = DEFAULT_PHASE) {
  *
  * Початок плато — найдавніший день, від якого умова ще тримається
  * (не далі за PLATEAU_MAX_DAYS): «за цей час» має означати весь час.
+ * І не раніше за останній перехід на схуднення (`cutSince`): тижні
+ * підтримки чи набору у вікно не входять, тож одразу після повернення
+ * з підтримки плато немає, а знову може бути лише через 21 рівний день.
  */
 
 export const PLATEAU_DAYS = 21;
@@ -527,8 +554,9 @@ function flatSince(start, series, waists) {
  * @returns null, якщо плато немає; інакше
  *   { since, days, fat: {then, now} | null, photos: {then, now} (id) | null }
  */
-export function plateau({ series = [], weekly = [], fat = [], photos = [], phase = DEFAULT_PHASE } = {}, today = todayISO()) {
+export function plateau({ series = [], weekly = [], fat = [], photos = [], phase = DEFAULT_PHASE, phases = null } = {}, today = todayISO()) {
   if (phase !== 'cut') return null;
+  const from = cutSince(phases, today);   // вікно — не раніше за повернення на схуднення
   const weighed = series.filter(p => p.weight != null);
   if (!weighed.length) return null;
   if (daysBetween(weighed[0].date, today) < PLATEAU_WARMUP_DAYS) return null;
@@ -540,7 +568,7 @@ export function plateau({ series = [], weekly = [], fat = [], photos = [], phase
   let since = null;
   for (let k = PLATEAU_DAYS; k <= PLATEAU_MAX_DAYS; k++) {
     const start = addDays(today, -k);
-    if (start < weighed[0].date || !flatSince(start, series, waists)) break;
+    if (start < weighed[0].date || (from && start < from) || !flatSince(start, series, waists)) break;
     since = start;
   }
   if (!since) return null;
