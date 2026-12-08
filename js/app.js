@@ -19,7 +19,7 @@ const $ = id => document.getElementById(id);
 
 /* Версія коду. Піднімати разом з CACHE у sw.js — показується внизу «записи»,
    щоб з телефону було видно, що саме зараз працює. */
-const VERSION = 31;
+const VERSION = 32;
 
 /* стан у пам'яті: усе перемальовуємо з нього, щоб не смикати базу */
 const state = {
@@ -304,14 +304,20 @@ function renderEntry() {
    ховаємо цілком, а нуль в одному з двох — разом із його підписом:
    «тренування 0» на головному екрані читається як докір, а не як число. */
 function renderTally() {
-  const t = marksTally(state.entries);
-  const row = $('tally');
+  fillTally('tally', 'tally', marksTally(state.entries));
+}
+
+/** Рядок «білок N · тренування M»: клітинки `<prefix>-protein` і
+    `<prefix>-trained`. Нуль ховається разом із підписом, обидва нулі —
+    рядка немає. */
+function fillTally(rowId, prefix, t) {
+  const row = $(rowId);
   row.hidden = !t.protein && !t.trained;
   if (row.hidden) return;
-
-  for (const [id, n] of [['tally-protein', t.protein], ['tally-trained', t.trained]]) {
-    $(id).hidden = !n;
-    $(id).querySelector('b').textContent = n;
+  for (const [key, n] of [['protein', t.protein], ['trained', t.trained]]) {
+    const cell = $(`${prefix}-${key}`);
+    cell.hidden = !n;
+    cell.querySelector('b').textContent = n;
   }
 }
 
@@ -499,6 +505,8 @@ function renderPlateau() {
   state.plateauPhotos = p?.photos ?? null;
   $('plateau').hidden = !p;
   if (!p) return;
+  // ті самі дні, що й плато, від його початку до сьогодні включно
+  fillTally('plateau-marks', 'plateau', marksTally(state.entries, p.days + 1, todayISO()));
   $('plateau-fat').hidden = !p.fat;
   if (p.fat) $('k-plateau-fat').textContent = `${p.fat.then.toFixed(1)} → ${fmtPct(p.fat.now)}`;
   const a = p.photos && photoURL(p.photos.then);

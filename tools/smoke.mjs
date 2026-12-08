@@ -248,6 +248,18 @@ async function checkPlateau(browser, url, scheme) {
   !/\d/.test(await page.locator('.plateau__lead').textContent())
     ? pass('у першому рядку плато немає числа днів') : fail('у першому рядку плато є число');
   !/застряг|не працює|!/.test(words) ? pass('у блоці плато немає «застряг» і знаків оклику') : fail('тривожні слова в блоці плато');
+  (await isHidden(page.locator('#plateau-marks')))
+    ? pass('без білка й тренувань рядка поведінки в плато немає') : fail('рядок поведінки при нулях');
+
+  // поведінка поруч із результатом (B-011): білок 5 днів, тренувань нуль
+  for (const i of [2, 5, 9, 14, 20]) await putRecord(page, 'daily', { date: isoAgo(i), weight: 80, protein: true });
+  await go('trend');
+  const marks = (await page.locator('#plateau-marks').textContent()).replace(/\s+/g, ' ').trim();
+  !(await isHidden(page.locator('#plateau-marks'))) && (await page.locator('#plateau-protein b').textContent()) === '5'
+    ? pass(`рядок поведінки в плато: ${marks}`) : fail(`рядок поведінки «${marks}»`);
+  (await isHidden(page.locator('#plateau-trained')))
+    ? pass('нуль тренувань схований разом із підписом') : fail('нуль тренувань видно');
+  !/ з |%|молод|тримай|!/.test(marks) ? pass('без знаменника, відсотка й похвали') : fail(`зайве в рядку «${marks}»`);
   await page.screenshot({ path: join(shots, `${scheme}-plateau.png`), fullPage: true });
 
   // пара фото: до початку плато й учора; видалив свіже — блок перемальовується,
