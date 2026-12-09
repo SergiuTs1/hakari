@@ -2,7 +2,7 @@
 цей код і не захищаєш його.
 
 0. Свої записи в `ops/` і `reports/` пушиш прямо в `main` (D-005).
-1. Прочитай CLAUDE.md повністю, `ops/LEARNINGS.md`, `ops/BACKLOG.md` і
+1. Прочитай CLAUDE.md повністю, `ops/LEARNINGS.md`, `ops/PRACTICES.md`, `ops/BACKLOG.md` і
    всі відкриті PR з гілок `agent/B-*` (статус IN REVIEW).
 2. Для кожного PR:
    - Кожен критерій «готово» з BACKLOG окремо: виконано чи ні, з доказом
