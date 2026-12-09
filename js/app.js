@@ -19,7 +19,7 @@ const $ = id => document.getElementById(id);
 
 /* Версія коду. Піднімати разом з CACHE у sw.js — показується внизу «записи»,
    щоб з телефону було видно, що саме зараз працює. */
-const VERSION = 32;
+const VERSION = 33;
 
 /* стан у пам'яті: усе перемальовуємо з нього, щоб не смикати базу */
 const state = {
@@ -875,7 +875,7 @@ function renderMonth() {
   const fat = buildFatSeries(state.weekly, state.profile);
   const m = monthBack({
     fat, weekly: state.weekly, photos: state.photos,
-    series: buildSeries(state.entries), phase: phase(),
+    series: buildSeries(state.entries), phase: phase(), phases: state.profile.phases,
   });
   state.monthPhotos = m?.photos ?? null;
   $('month').hidden = !m;
