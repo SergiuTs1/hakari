@@ -704,3 +704,44 @@ test('marksTally: довільний період з пропусками — л
   assert.deepEqual(marksTally(entries, 30, T), { protein: 2, trained: 2, days: 30 });
   assert.deepEqual(marksTally([], 21, T), { protein: 0, trained: 0, days: 21 });
 });
+
+/* ── вікна «за місяць» через перехід етапу (B-016) ── */
+import { phaseSince } from '../js/calc.js';
+
+test('phaseSince: день початку поточного етапу, будь-якого', () => {
+  assert.equal(phaseSince([], T), null);
+  assert.equal(phaseSince(undefined, T), null);
+  assert.equal(phaseSince([{ date: d(60), phase: 'cut' }], T), null);   // cut від початку
+  assert.equal(phaseSince([{ date: d(60), phase: 'gain' }], T), d(60));
+  assert.equal(phaseSince([{ date: d(60), phase: 'hold' }, { date: d(30), phase: 'gain' }], T), d(30));
+  assert.equal(phaseSince(withHoldBreak([], d(5)), T), d(5));           // підтримка триває
+  assert.equal(phaseSince(withHoldBreak([], d(20)), T), d(6));          // повернулись у день until
+  // для схуднення — те саме, що cutSince
+  const log = [{ date: d(60), phase: 'hold' }, { date: d(30), phase: 'cut' }];
+  assert.equal(phaseSince(log, T), cutSince(log, T));
+});
+
+test('monthBack: набір після схуднення — ріст ваги на схудненні не «набрано»', () => {
+  // вага росла цілий місяць схуднення, учора — перемикання на набір
+  const series = weightSeries(35, 80, 81);
+  const phases = [{ date: d(1), phase: 'gain' }];
+  assert.ok(monthBack({ series, phase: 'gain' }, T).weight);            // без історії — як раніше
+  assert.equal(monthBack({ series, phase: 'gain', phases }, T), null);
+  // місяць набору вже минув — рядок є, «місяць тому» не раніше за перехід
+  const m = monthBack({ series, phase: 'gain', phases: [{ date: d(30), phase: 'gain' }] }, T);
+  assert.equal(m.weight.from, d(28));
+  // набір триває 26 днів — до місяця не дотягує, рядка ще немає
+  assert.equal(monthBack({ series, phase: 'gain', phases: [{ date: d(26), phase: 'gain' }] }, T), null);
+});
+
+test('monthBack: підтримка після схуднення — рівні тижні схуднення не «тримається»', () => {
+  const series = weightSeries(35, 80, 80.3);
+  assert.equal(monthBack({ series, phase: 'hold', phases: [{ date: d(14), phase: 'hold' }] }, T), null);
+  // два тижні підтримки з плато — рядка ваги немає взагалі
+  assert.equal(monthBack({ series, phase: 'hold', phases: withHoldBreak([], d(3)) }, T), null);
+  // а жир і талія, що пішли вниз, лишаються — вони добрі в будь-якому етапі
+  const weekly = [{ date: d(28), waist: 90 }, { date: d(0), waist: 89 }];
+  const m = monthBack({ series, weekly, phase: 'hold', phases: [{ date: d(14), phase: 'hold' }] }, T);
+  assert.equal(m.weight, null);
+  assert.ok(m.waist);
+});

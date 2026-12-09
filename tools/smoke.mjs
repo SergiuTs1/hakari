@@ -190,12 +190,20 @@ async function checkPhase(browser, url, scheme) {
 
   await page.click('#p-phase [data-phase="hold"]');
   await page.waitForTimeout(300);
-  const label = (await page.locator('#month-weight-label').textContent()).trim();
-  (await checked()) === 'hold' && !(await isHidden(page.locator('#month-weight'))) && label === 'вага тримається'
-    ? pass('підтримка: «вага тримається» у «за місяць»') : fail(`підтримка: рядок ваги «${label}»`);
+  /* B-016: підтримка з сьогодні — місяць рівної ваги був схудненням,
+     тож «вага тримається» ще не правда, блоку немає */
+  (await checked()) === 'hold' && (await isHidden(page.locator('#month')))
+    ? pass('підтримка з сьогодні: тижні схуднення не «тримається»') : fail('«за місяць» порівнює тижні схуднення з підтримкою');
   const prof = await page.evaluate(async () => (await import('/js/db.js')).getProfile());
   prof.phases.length === 1 && prof.phases[0].phase === 'hold' && prof.phases[0].date === isoAgo(0)
     ? pass('перехід записано з сьогоднішньою датою') : fail(`історія етапів ${JSON.stringify(prof.phases)}`);
+
+  // підтримка триває весь місяць — «вага тримається»
+  await page.evaluate(async (d) => (await import('/js/db.js')).setProfile({ phases: [{ date: d, phase: 'hold' }] }), isoAgo(35));
+  await go('log');
+  const label = (await page.locator('#month-weight-label').textContent()).trim();
+  (await checked()) === 'hold' && !(await isHidden(page.locator('#month-weight'))) && label === 'вага тримається'
+    ? pass('підтримка місяць: «вага тримається» у «за місяць»') : fail(`підтримка: рядок ваги «${label}»`);
   await page.screenshot({ path: join(shots, `${scheme}-phase-hold.png`), fullPage: true });
 
   const kept = await page.evaluate(async () => {

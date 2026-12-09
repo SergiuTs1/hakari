@@ -255,13 +255,12 @@ export function dueReturn(log, today = todayISO()) {
   return [...valid, { date: b.until, phase: 'cut' }];
 }
 
-/** День, з якого на `today` безперервно триває схуднення: останній
-    перехід на нього — запис `cut` після іншого етапу або `until`
-    запланованої підтримки (навіть ще не записаний). null — схуднення від
-    самого початку історії. Вікна в минуле (плато) обрізаються цим днем:
-    рівна вага на підтримці — успіх (D-009), а не «стоїть на схудненні». */
-export function cutSince(log, today = todayISO()) {
-  if (!Array.isArray(log)) return null;
+/* Поточний етап на `today` і день, з якого він триває безперервно:
+   останній перехід на нього — запис іншого етапу або `until`
+   запланованої підтримки (навіть ще не записаний). from = null — етап
+   той самий від самого початку історії. */
+function phaseRun(log, today) {
+  if (!Array.isArray(log)) return { phase: DEFAULT_PHASE, from: null };
   const valid = log.filter(r => r && okPhase(r.phase) && r.date && r.date <= today).sort(byDate);
   const events = [];
   valid.forEach((r, i) => {
@@ -273,10 +272,30 @@ export function cutSince(log, today = todayISO()) {
   });
   let cur = DEFAULT_PHASE, from = null;
   for (const e of events) {
-    if (e.phase === 'cut' && cur !== 'cut') from = e.date;
+    if (e.phase !== cur) from = e.date;
     cur = e.phase;
   }
-  return cur === 'cut' ? from : null;
+  return { phase: cur, from };
+}
+
+/** День, з якого на `today` безперервно триває поточний етап, або null —
+    етап не змінювався від початку історії. Вікна в минуле, чий сенс
+    залежить від етапу («вага тримається» на підтримці, «набрано» на
+    наборі — B-016), обрізаються цим днем: тижні іншого етапу в
+    порівняння не входять. */
+export function phaseSince(log, today = todayISO()) {
+  return phaseRun(log, today).from;
+}
+
+/** День, з якого на `today` безперервно триває схуднення: останній
+    перехід на нього — запис `cut` після іншого етапу або `until`
+    запланованої підтримки (навіть ще не записаний). null — схуднення від
+    самого початку історії або зараз не схуднення. Вікна в минуле (плато)
+    обрізаються цим днем: рівна вага на підтримці — успіх (D-009), а не
+    «стоїть на схудненні». */
+export function cutSince(log, today = todayISO()) {
+  const r = phaseRun(log, today);
+  return r.phase === 'cut' ? r.from : null;
 }
 
 /* ── склад тіла: US Navy ──────────────────────────────────────
@@ -372,6 +391,11 @@ export function fatRatePerMonth(fat, days = 56) {
  * Показується лише тоді, коли це правда. В інші тижні рядка просто
  * немає — його неможливо «не досягти». Пороги грубі навмисно: краще
  * змовчати, ніж пообіцяти рекомпозицію на шумі одного обміру.
+ *
+ * Етап тут не читається і вікно переходом етапу не обрізається (B-016):
+ * «вага стоїть, а жир іде» — це факт про дані, правдивий у будь-якому
+ * етапі, і доброю новиною він лишається, навіть якщо чотири тижні
+ * захопили і схуднення, і набір.
  */
 
 export const RECOMP_DAYS = 28;
@@ -415,6 +439,7 @@ export function isRecomposition(series, fat, today = todayISO()) {
  *   набір     — тренд ваги вгору від 0.5 кг; жир і талія, що пішли
  *               вниз, теж показуються. Ріст жиру чи талії на наборі не
  *               показується ніде — і не ховається з докором.
+ * Рядок ваги порівнює тільки тижні поточного етапу (`phases`, B-016).
  */
 
 export const MONTH_DAYS = 28;
@@ -459,10 +484,10 @@ function monthDrop(points, key, minDrop, today) {
  * @returns null, якщо показувати нічого; інакше
  *   { fat: {then, now, from} | null, waist: … | null, photos: {then, now} (id) | null }
  */
-export function monthBack({ fat = [], weekly = [], photos = [], series = [], phase = DEFAULT_PHASE } = {}, today = todayISO()) {
+export function monthBack({ fat = [], weekly = [], photos = [], series = [], phase = DEFAULT_PHASE, phases = null } = {}, today = todayISO()) {
   const fatRow = monthDrop(fat, 'trend', MONTH_FAT_DROP, today);
   const waistRow = monthDrop(weekly, 'waist', MONTH_WAIST_DROP, today);
-  const weightRow = phase === 'cut' ? null : monthWeight(series, phase, today);
+  const weightRow = phase === 'cut' ? null : monthWeight(series, phase, phaseSince(phases, today), today);
   if (!fatRow && !waistRow && !weightRow) return null;
   const pp = monthPair(photos, today);
   return {
@@ -474,9 +499,14 @@ export function monthBack({ fat = [], weekly = [], photos = [], series = [], pha
 }
 
 /* Тренд ваги місяць тому → зараз, лише по днях зі зважуванням.
-   Підтримка: рух менший за поріг — «тримається». Набір: ріст від порогу. */
-function monthWeight(series, phase, today) {
-  const pair = monthPair(series.filter(p => p.weight != null), today);
+   Підтримка: рух менший за поріг — «тримається». Набір: ріст від порогу.
+   «Місяць тому» — не раніше за початок поточного етапу (`since`, B-016):
+   рівні тижні схуднення — не «вага тримається», а ріст на схудненні —
+   не «набрано». Тож рядок ваги з'являється через місяць етапу.
+   Жиру й талії це не стосується: їхнє падіння — добра новина в будь-якому
+   етапі, і показується однаково. */
+function monthWeight(series, phase, since, today) {
+  const pair = monthPair(series.filter(p => p.weight != null && (!since || p.date >= since)), today);
   if (!pair) return null;
   const then = pair.then.trend, now = pair.now.trend, d = now - then;
   const ok = phase === 'hold' ? Math.abs(d) < MONTH_WEIGHT_KG
