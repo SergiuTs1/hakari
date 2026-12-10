@@ -7,7 +7,7 @@ import {
   rateWarning, isFlatRate, fmtRate, buildFatSeries, fatRatePerMonth,
   isRecomposition, usualWeekday, previousMeasure,
   phaseAt, withPhase, measureDrop, totalIsPassed, plateau,
-  withHoldBreak, holdUntil, dueReturn,
+  withHoldBreak, holdUntil, dueReturn, goalPct, goalReached,
   CONSISTENCY_GOAL, FAST_LOSS_PCT, FAST_GAIN_PCT, MEASURE_STALE_DAYS,
 } from './calc.js';
 import { monthBack } from './calc.js';
@@ -19,7 +19,7 @@ const $ = id => document.getElementById(id);
 
 /* Версія коду. Піднімати разом з CACHE у sw.js — показується внизу «записи»,
    щоб з телефону було видно, що саме зараз працює. */
-const VERSION = 33;
+const VERSION = 34;
 
 /* стан у пам'яті: усе перемальовуємо з нього, щоб не смикати базу */
 const state = {
@@ -522,8 +522,7 @@ function renderPlateau() {
    Плато показується тільки на схудненні, тож після тапу блок зникає. */
 async function startHoldBreak() {
   const phases = withHoldBreak(state.profile.phases, todayISO());
-  state.profile = { ...state.profile, phases };
-  await db.setProfile({ phases });
+  await savePhases(phases);
   renderAll();
   toast(`підтримка до ${fmtShort(holdUntil(phases, todayISO()))}`, 3000);
 }
@@ -641,9 +640,37 @@ function bindLog() {
   $('p-phase').addEventListener('click', async e => {
     const btn = e.target.closest('button[data-phase]');
     if (!btn || btn.dataset.phase === phase()) return;
-    const phases = withPhase(state.profile.phases, btn.dataset.phase, todayISO());
-    state.profile = { ...state.profile, phases };
-    await db.setProfile({ phases });
+    await savePhases(withPhase(state.profile.phases, btn.dataset.phase, todayISO()));
+    renderAll();
+    toast('збережено');
+  });
+
+  /* Закрита ціль етапу (B-009): по change, як решта профілю. Після
+     збереження поле знову порожнє — число цілі не показується ніде. */
+  $('p-goal').addEventListener('change', async () => {
+    const inp = $('p-goal');
+    const pct = goalPct(inp.value.trim());
+    inp.value = '';
+    if (pct == null) { renderLog(); return; }   // тихо відкочуємо
+    const goal = { pct, date: todayISO() };
+    state.profile = { ...state.profile, goal };
+    await db.setProfile({ goal });
+    renderLog();
+    toast('збережено');
+  });
+  $('p-goal-clear').addEventListener('click', async () => {
+    await clearGoal();
+    renderLog();
+    toast('збережено');
+  });
+
+  /* Що далі після завершеного етапу: інший етап або лишити схуднення.
+     Будь-який вибір стирає ціль — відмітка була один раз. */
+  $('goal-next').addEventListener('click', async e => {
+    const btn = e.target.closest('button[data-next]');
+    if (!btn) return;
+    if (btn.dataset.next === 'cut') await clearGoal();
+    else await savePhases(withPhase(state.profile.phases, btn.dataset.next, todayISO()));
     renderAll();
     toast('збережено');
   });
@@ -723,6 +750,25 @@ function measureFeedback(key, v) {
   const prev = name ? previousMeasure(state.weekly, key, todayISO()) : null;
   const down = measureDrop(key, prev, v, phase());   // етап: на наборі стегна мовчать
   return down != null ? `${name} −${down.toFixed(1)} см від минулого разу` : 'збережено';
+}
+
+/* Новий етап. Якщо ціль схуднення вже досягнута, перехід — і є
+   відповідь на «що далі», тож ціль стирається разом із відміткою:
+   повернувшись колись на схуднення, старої відмітки не побачиш. */
+async function savePhases(phases) {
+  const patch = reachedGoal() ? { phases, goal: null } : { phases };
+  state.profile = { ...state.profile, ...patch };
+  await db.setProfile(patch);
+}
+
+async function clearGoal() {
+  state.profile = { ...state.profile, goal: null };
+  await db.setProfile({ goal: null });
+}
+
+/** Дата обміру, на якому ціль етапу досягнута, або null (B-009). */
+function reachedGoal() {
+  return goalReached(buildFatSeries(state.weekly, state.profile), state.profile.goal, phase());
 }
 
 /** Поточний етап: 'cut' | 'hold' | 'gain' (D-009). */
@@ -828,6 +874,17 @@ function renderLog() {
   const until = holdUntil(state.profile.phases, todayISO());
   $('p-phase-note').hidden = !until;
   if (until) $('p-phase-note').textContent = `схуднення повернеться само ${fmtShort(until)}`;
+
+  /* ціль етапу: лише на схудненні; поле завжди порожнє, «збережено» —
+     у підказці поля, а не число */
+  const cut = ph === 'cut';
+  const goal = state.profile.goal;
+  $('f-goal').hidden = !cut;
+  if (document.activeElement !== $('p-goal')) $('p-goal').value = '';
+  $('p-goal').placeholder = goal ? 'збережено' : '—';
+  $('p-goal-hint').hidden = !cut || !!goal;
+  $('p-goal-clear').hidden = !cut || !goal;
+  $('goal-done').hidden = !reachedGoal();
   for (const b of $('p-sex').children) {
     b.setAttribute('aria-checked', String(b.dataset.sex === state.profile.sex));
   }
