@@ -745,3 +745,83 @@ test('monthBack: підтримка після схуднення — рівні
   assert.equal(m.weight, null);
   assert.ok(m.waist);
 });
+
+/* ── закрита ціль етапу (B-009) ──
+   Ряд жиру тут вигаданий: дати й тренд напряму, без формули. */
+import { goalReached, goalPct, GOAL_RUN } from '../js/calc.js';
+
+const fatPts = trends => trends.map((trend, i) => ({ date: addDays('2026-01-05', i * 7), pct: trend, trend }));
+const GOAL = { pct: 20, date: '2026-01-01' };   // вигадана ціль
+
+test('ціль: два обміри поспіль ≤ цілі — етап завершено датою другого', () => {
+  const fat = fatPts([23, 22, 21, 19.9, 19.5]);
+  assert.equal(GOAL_RUN, 2);
+  assert.equal(goalReached(fat, GOAL), fat[4].date);
+});
+
+test('ціль: рівно на цілі рахується', () => {
+  assert.equal(goalReached(fatPts([21, 20, 20]), GOAL), fatPts([21, 20, 20])[2].date);
+});
+
+test('ціль: один обмір за межею — ще ні, і жодного «майже»', () => {
+  assert.equal(goalReached(fatPts([22, 21, 19.8]), GOAL), null);
+});
+
+test('ціль: одиничний викид униз, потім знову вище — не завершено', () => {
+  assert.equal(goalReached(fatPts([21, 19.6, 20.4, 20.6]), GOAL), null);
+});
+
+test('ціль: викид, а потім два поспіль — завершено на другому з пари', () => {
+  const fat = fatPts([21, 19.6, 20.4, 19.9, 19.8]);
+  assert.equal(goalReached(fat, GOAL), fat[4].date);
+});
+
+test('ціль: пропуск тижнів між обмірами не ламає «поспіль»', () => {
+  const fat = [
+    { date: '2026-01-05', trend: 21 },
+    { date: '2026-01-12', trend: 19.9 },
+    { date: '2026-02-23', trend: 19.7 },   // шість тижнів без обміру
+  ];
+  assert.equal(goalReached(fat, GOAL), '2026-02-23');
+});
+
+test('ціль: неповний обмір між двома повними не рве пару', () => {
+  const prof = { sex: 'm', height: 180 };   // вигадані
+  const weekly = [
+    { date: '2026-01-05', neck: 40, waist: 80 },
+    { date: '2026-01-12', waist: 79 },          // без шиї — формула пропускає
+    { date: '2026-01-19', neck: 40, waist: 80 },
+  ];
+  const fat = buildFatSeries(weekly, prof);
+  assert.equal(fat.length, 2);
+  const goal = { pct: fat[1].trend + 0.01, date: '2026-01-01' };
+  assert.equal(goalReached(fat, goal), '2026-01-19');
+});
+
+test('ціль: обміри до дня, коли ціль задано, не рахуються', () => {
+  const fat = fatPts([19, 19, 19.5]);   // уже нижче на момент цілі
+  assert.equal(goalReached(fat, { pct: 20, date: fat[2].date }), null);
+  assert.equal(goalReached(fat, { pct: 20, date: fat[1].date }), fat[2].date);
+});
+
+test('ціль: після досягнення лишається, навіть якщо тренд підріс', () => {
+  const fat = fatPts([21, 19.8, 19.7, 20.5, 21]);
+  assert.equal(goalReached(fat, GOAL), fat[2].date);
+});
+
+test('ціль: лише на схудненні; без цілі чи з поганою — нічого', () => {
+  const fat = fatPts([19, 19]);
+  assert.equal(goalReached(fat, GOAL, 'hold'), null);
+  assert.equal(goalReached(fat, GOAL, 'gain'), null);
+  assert.equal(goalReached(fat, null), null);
+  assert.equal(goalReached(fat, { pct: 'x', date: '2026-01-01' }), null);
+  assert.equal(goalReached(fat, { pct: 20 }), null);
+  assert.equal(goalReached([], GOAL), null);
+});
+
+test('ціль: межі введення', () => {
+  assert.equal(goalPct('15,5'), 15.5);
+  assert.equal(goalPct(2), null);
+  assert.equal(goalPct(51), null);
+  assert.equal(goalPct(''), null);
+});

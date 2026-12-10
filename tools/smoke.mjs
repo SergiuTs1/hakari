@@ -474,6 +474,93 @@ function freePort() {
   });
 }
 
+/* Закрита ціль етапу (B-009): поле після збереження порожнє з
+   «збережено», число цілі ніде на сторінці; один обмір після цілі —
+   відмітки немає, два поспіль — є; вибір «що далі» стирає ціль.
+   Усі числа вигадані. */
+async function checkGoal(browser, url, scheme) {
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, colorScheme: scheme });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => fail(`помилка сторінки: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error') fail(`помилка в консолі: ${m.text()}`); });
+  await page.goto(url, { waitUntil: 'networkidle' });
+  const go = async (screen = 'log') => {
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.click(`#nav [data-screen="${screen}"]`);
+    await page.waitForTimeout(200);
+  };
+  const profile = () => page.evaluate(async () => (await import('/js/db.js')).getProfile());
+  const setProfile = patch => page.evaluate(async (p) => (await import('/js/db.js')).setProfile(p), patch);
+  const GOAL = '27.5';                         // вигадана ціль, вище за тренд нижче
+  const noNumber = async () => {
+    const text = [];
+    for (const s of ['today', 'trend', 'log']) {
+      await page.click(`#nav [data-screen="${s}"]`);
+      await page.waitForTimeout(150);
+      text.push(await page.evaluate(() => document.body.innerText));
+    }
+    await page.click('#nav [data-screen="log"]');
+    return !text.some(t => t.includes(GOAL) || t.includes(GOAL.replace('.', ',')));
+  };
+
+  await setProfile({ height: 180, sex: 'm' });
+  for (const n of [14, 7]) await putRecord(page, 'weekly', { date: isoAgo(n), neck: 40, waist: 85 });
+  await go();
+  await page.locator('#fold-profile').evaluate(el => { el.open = true; });
+  !(await isHidden(page.locator('#f-goal'))) && !(await isHidden(page.locator('#p-goal-hint')))
+    ? pass('схуднення: поле цілі етапу з підказкою') : fail('поля цілі на схудненні не видно');
+
+  await page.fill('#p-goal', GOAL);
+  await page.locator('#p-goal').blur();
+  await page.waitForTimeout(300);
+  const saved = await profile();
+  saved.goal?.pct === Number(GOAL) && saved.goal?.date === isoAgo(0)
+    ? pass('ціль лягла в профіль із сьогоднішньою датою') : fail(`ціль у профілі ${JSON.stringify(saved.goal)}`);
+  (await page.inputValue('#p-goal')) === '' && (await page.getAttribute('#p-goal', 'placeholder')) === 'збережено'
+    ? pass('поле цілі після збереження порожнє, «збережено»') : fail('у полі цілі лишилось число');
+  (await isHidden(page.locator('#goal-done')))
+    ? pass('обміри до дня цілі не рахуються — відмітки немає') : fail('відмітка з обмірів, зроблених до цілі');
+
+  await putRecord(page, 'weekly', { date: isoAgo(0), neck: 40, waist: 85 });
+  await go();
+  (await isHidden(page.locator('#goal-done')))
+    ? pass('один обмір після цілі — відмітки ще немає') : fail('відмітка після одного обміру');
+
+  // ціль задана тиждень тому — сьогоднішній обмір другий поспіль
+  await setProfile({ goal: { pct: Number(GOAL), date: isoAgo(7) } });
+  await go();
+  !(await isHidden(page.locator('#goal-done')))
+    ? pass('два обміри поспіль на цілі — тиха відмітка завершення') : fail('відмітки завершення немає');
+  await page.locator('#fold-profile').evaluate(el => { el.open = true; });
+  (await noNumber()) ? pass('числа цілі немає на жодному екрані') : fail('число цілі видно на сторінці');
+  await page.locator('#goal-done').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(shots, `${scheme}-goal-done.png`), fullPage: true });
+
+  await page.click('#goal-next [data-next="hold"]');
+  await page.waitForTimeout(300);
+  let p = await profile();
+  p.goal === null && p.phases.at(-1)?.phase === 'hold' && (await isHidden(page.locator('#goal-done'))) && (await isHidden(page.locator('#f-goal')))
+    ? pass('«перейти на підтримку»: етап змінено, ціль і відмітка зникли') : fail(`після вибору підтримки ${JSON.stringify(p)}`);
+
+  await setProfile({ phases: [], goal: { pct: Number(GOAL), date: isoAgo(7) } });
+  await go();
+  await page.click('#goal-next [data-next="cut"]');
+  await page.waitForTimeout(300);
+  p = await profile();
+  p.goal === null && !p.phases.length && (await isHidden(page.locator('#goal-done')))
+    ? pass('«лишити схуднення»: ціль стерта, етап той самий') : fail(`після «лишити» ${JSON.stringify(p)}`);
+
+  // ціль, якої ще не досягнуто, можна прибрати
+  await setProfile({ goal: { pct: 5, date: isoAgo(0) } });
+  await go();
+  await page.locator('#fold-profile').evaluate(el => { el.open = true; });
+  await page.click('#p-goal-clear');
+  await page.waitForTimeout(300);
+  (await profile()).goal === null && (await isHidden(page.locator('#p-goal-clear')))
+    ? pass('«прибрати ціль» стирає її') : fail('ціль не прибрана');
+  await ctx.close();
+}
+
 async function waitForServer(url, ms = 10000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -566,6 +653,7 @@ try {
     await checkPhase(browser, url, scheme);
     await checkPlateau(browser, url, scheme);
     await checkHoldBreak(browser, url, scheme);
+    await checkGoal(browser, url, scheme);
   }
 } catch (e) {
   fail(`перевірка обірвалась: ${e.message}`);

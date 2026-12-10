@@ -643,6 +643,15 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
   to   { transform: rotate(-5deg) scale(1); }
 }
 
+/* завершення етапу (B-009): та сама печатка, тільки більша й по центру —
+   рубіж, а не сповіщення. Тихі кольори тексту, без золота й без тривоги. */
+.goal-done { padding: 22px 0 4px; text-align: center; }
+.seal--big { width: 34px; height: 34px; margin: 0 0 12px; vertical-align: 0; }
+.goal-done__lead { font-size: 15px; line-height: 1.8; color: var(--fg); margin: 0; }
+.goal-done__text { font-size: 13px; line-height: 1.8; color: var(--fg-dim); margin: 6px 0 8px; }
+.goal-done .act { text-align: left; }
+.goal-done .act:first-child { border-top: 1px solid var(--hairline); }
+
 /* рекомпозиція — тихий рядок під графіком, мохом, а не тривогою */
 .recomp { text-align: center; font-size: 14px; line-height: 1.8; color: var(--koke); padding: 20px 0 4px; }
 
