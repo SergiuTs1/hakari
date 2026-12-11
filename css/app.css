@@ -478,7 +478,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 /* ─────────────────────────  фото: лайтбокс і порівняння  ───────────────────────── */
 
 dialog { border: 0; padding: 0; background: none; color: inherit; }
-dialog::backdrop { background: rgba(0, 0, 0, .6); }
+dialog::backdrop { background: var(--backdrop); }
 
 .lightbox { width: min(92vw, 420px); background: var(--bg); }
 .lightbox img { width: 100%; display: block; }
