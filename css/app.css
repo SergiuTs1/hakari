@@ -315,7 +315,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .kv:last-child::after, .kv--bare::after { content: none; }
 .kv__v { font-variant-numeric: tabular-nums; font-size: 15px; }
 .kv__v.is-dim { color: var(--fg-dim); }
-.kv__v.is-kin { color: var(--kin); }
+.kv__v.is-kin { color: var(--kin-text); }
 .kv__v.is-warn { color: var(--shu); }
 /* дата початку поряд із лічильником: масштаб для числа, не друга цифра */
 .kv__since { font-style: normal; font-size: 12px; color: var(--fg-dim); margin-left: 9px; }
@@ -407,7 +407,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   font-size: 15px;
 }
 .act small { display: block; margin-top: 5px; font: var(--t-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--fg-dim); }
-.act small.is-kin { color: var(--kin); }
+.act small.is-kin { color: var(--kin-text); }
 
 .field { display: flex; justify-content: space-between; align-items: baseline; padding: 15px 0; border-bottom: 1px solid var(--hairline); gap: 16px; }
 /* речення, а не число: поле на всю ширину під підписом */
@@ -443,7 +443,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   line-height: 1.8;
   color: var(--fg-dim);
 }
-.hint.is-kin { color: var(--kin); }
+.hint.is-kin { color: var(--kin-text); }
 
 /* ─────────────────────────  фото прогресу  ───────────────────────── */
 
@@ -588,7 +588,7 @@ dialog::backdrop { background: var(--backdrop); }
 .browser__text { font: var(--t-body); color: var(--fg); margin: 0; max-width: 20em; }
 .browser__hint { font: var(--t-body); font-size: 13px; color: var(--fg-dim); margin: 0; }
 .browser__rescue { margin-top: var(--stack-lg); display: grid; gap: 4px; justify-items: center; }
-.browser__rescue .browser__text { color: var(--kin); }
+.browser__rescue .browser__text { color: var(--kin-text); }
 /* та сама кнопка, що в «записах», але посеред порожнього екрана:
    без лінійки знизу й по центру, бо тут немає списку, до якого ставати */
 .browser__rescue .act { text-align: center; border-bottom: 0; width: auto; }
