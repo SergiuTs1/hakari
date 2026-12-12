@@ -7,7 +7,7 @@ import {
   rateWarning, isFlatRate, fmtRate, buildFatSeries, fatRatePerMonth,
   isRecomposition, usualWeekday, previousMeasure,
   phaseAt, withPhase, measureDrop, totalIsPassed, plateau,
-  withHoldBreak, holdUntil, dueReturn, goalPct, goalReached,
+  withHoldBreak, holdUntil, dueReturn, goalPct, goalReached, jumpAfterBreak,
   CONSISTENCY_GOAL, FAST_LOSS_PCT, FAST_GAIN_PCT, MEASURE_STALE_DAYS,
 } from './calc.js';
 import { monthBack } from './calc.js';
@@ -19,7 +19,7 @@ const $ = id => document.getElementById(id);
 
 /* Версія коду. Піднімати разом з CACHE у sw.js — показується внизу «записи»,
    щоб з телефону було видно, що саме зараз працює. */
-const VERSION = 36;
+const VERSION = 37;
 
 /* стан у пам'яті: усе перемальовуємо з нього, щоб не смикати базу */
 const state = {
@@ -28,6 +28,7 @@ const state = {
   photos: [],
   profile: null,
   range: 30,
+  breakNote: null,   // дата, коли записано стрибок після перерви (B-018), тільки в пам'яті
   metric: 'kg',          // що на графіку «тренд»: 'kg' або 'fat'
   compareMode: false,
   monthPhotos: null,    // id пари фото «місяць тому → зараз» (B-007)
@@ -295,6 +296,9 @@ function renderEntry() {
   input.placeholder = saved ? '' : '00.0';
   $('entry-unit').hidden = !!saved;      // «кг» без числа — самотній підпис
   $('entry-done').hidden = !saved;
+  /* B-018: пояснення стрибка після перерви — лише в той день, коли його
+     записали, і лише до перезапуску: один раз, а не щоранку */
+  $('entry-note').hidden = !(saved && state.breakNote === todayISO());
   validateEntry();
 }
 
@@ -384,6 +388,9 @@ async function saveWeight() {
   const w = parseWeight($('weight').value);
   if (w === null) return;
   await upsertToday({ weight: w });
+  /* Рахується в момент запису й живе тільки в пам'яті: після
+     перезапуску рядка вже немає, сире число й стрибок не нагадуються. */
+  state.breakNote = jumpAfterBreak(state.entries, phase(), todayISO()) ? todayISO() : null;
   $('weight').blur();
   toast('записано');
   renderAll();

@@ -698,6 +698,41 @@ export function previousMeasure(weekly, key, before) {
   return null;
 }
 
+/* ── стрибок після перерви (B-018) ───────────────────────────
+ *
+ * Після кількох днів без зважування сира вага часто вища за тренд: вода
+ * й сіль, а не жир. Людина бачить це як «все зіпсував» і махає рукою
+ * (abstinence violation effect; самоспівчутливе пояснення його зменшує —
+ * Adams & Leary, 2007). Тож перше зважування після перерви зі стрибком
+ * отримує одне спокійне пояснення.
+ *
+ * Перерва — щонайменше два дні без зважування, тобто між попереднім
+ * зважуванням і сьогоднішнім ≥ 3 дні. Стрибок рахується від тренду ДО
+ * сьогоднішнього числа: тренд після нього вже трохи підтягнувся. 1 кг —
+ * звичайний денний шум сирої ваги (CLAUDE.md, «±1 кг від солі й сну»),
+ * менше пояснювати нічого. На наборі ріст — не регрес, рядка немає.
+ */
+
+export const BREAK_GAP_DAYS = 3;
+export const BREAK_JUMP_KG = 1.0;
+
+export function jumpAfterBreak(entries, phase = DEFAULT_PHASE, today = todayISO()) {
+  if (phase === 'gain') return false;
+  const weighed = entries
+    .filter(e => typeof e.weight === 'number' && e.weight > 0 && e.date <= today)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const now = weighed[weighed.length - 1];
+  if (!now || now.date !== today || weighed.length < 2) return false;
+
+  const before = weighed.slice(0, -1);
+  if (daysBetween(before[before.length - 1].date, today) < BREAK_GAP_DAYS) return false;
+
+  // та сама EMA, що в buildSeries: дні без зважування тренд не рухають
+  let trend = before[0].weight;
+  for (const e of before.slice(1)) trend += ALPHA * (e.weight - trend);
+  return now.weight - trend >= BREAK_JUMP_KG - 1e-9;
+}
+
 /* Після скількох днів цифра вважається підстарілою й гасне.
    Десять, а не сім: пропущена неділя — не причина щось міняти. */
 export const MEASURE_STALE_DAYS = 10;

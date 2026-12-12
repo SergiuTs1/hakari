@@ -561,6 +561,53 @@ async function checkGoal(browser, url, scheme) {
   await ctx.close();
 }
 
+/* Стрибок після перерви (B-018): перше зважування після кількох днів без
+   ваг на кілограм вище за тренд — спокійний рядок під «записано»; без
+   перерви, на наборі й після перезапуску рядка немає. Числа вигадані. */
+async function checkAfterBreak(browser, url, scheme) {
+  const run = async ({ lastAgo, phases = null, weight = '81.5' }) => {
+    const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, colorScheme: scheme });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => fail(`помилка сторінки: ${e.message}`));
+    page.on('console', m => { if (m.type() === 'error') fail(`помилка в консолі: ${m.text()}`); });
+    await page.goto(url, { waitUntil: 'networkidle' });
+    for (let i = 30; i >= lastAgo; i--) await putRecord(page, 'daily', { date: isoAgo(i), weight: 80 });
+    if (phases) await page.evaluate(async (phases) => (await import('/js/db.js')).setProfile({ phases }), phases);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.fill('#weight', weight);
+    await page.click('#save');
+    await page.waitForTimeout(400);
+    return { ctx, page, note: page.locator('#entry-note') };
+  };
+
+  let { ctx, page, note } = await run({ lastAgo: 3 });
+  const text = (await note.textContent()) || '';
+  !(await isHidden(note)) && (await note.isVisible())
+    ? pass('після перерви зі стрибком є спокійний рядок') : fail('рядка після перерви зі стрибком немає');
+  /пропуск|зрив|зіпсув/i.test(text) || /\d/.test(text)
+    ? fail(`у рядку провальне слово чи число: «${text}»`) : pass('у рядку немає чисел і провальних слів');
+  (await page.inputValue('#weight')) === '' && (await page.locator('#entry-done').isVisible())
+    ? pass('сире число не показується, поруч «записано»') : fail('після запису видно сире число');
+  await page.screenshot({ path: join(shots, `${scheme}-after-break.png`), fullPage: true });
+  await page.reload({ waitUntil: 'networkidle' });
+  (await isHidden(note)) ? pass('після перезапуску рядка немає — один раз') : fail('рядок повторюється після перезапуску');
+  await ctx.close();
+
+  ({ ctx, page, note } = await run({ lastAgo: 10 }));
+  (await page.locator('#okaeri').isVisible())
+    ? fail('після зважування лишився «з поверненням» поруч із рядком')
+    : (!(await isHidden(note)) ? pass('після 10 днів: рядок є, «з поверненням» уже немає') : fail('після 10 днів рядка немає'));
+  await ctx.close();
+
+  ({ ctx, page, note } = await run({ lastAgo: 1 }));
+  (await isHidden(note)) ? pass('без перерви рядка немає') : fail('рядок без перерви');
+  await ctx.close();
+
+  ({ ctx, page, note } = await run({ lastAgo: 3, phases: [{ date: isoAgo(40), phase: 'gain' }] }));
+  (await isHidden(note)) ? pass('на наборі рядка немає') : fail('рядок на наборі');
+  await ctx.close();
+}
+
 async function waitForServer(url, ms = 10000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -654,6 +701,7 @@ try {
     await checkPlateau(browser, url, scheme);
     await checkHoldBreak(browser, url, scheme);
     await checkGoal(browser, url, scheme);
+    await checkAfterBreak(browser, url, scheme);
   }
 } catch (e) {
   fail(`перевірка обірвалась: ${e.message}`);
