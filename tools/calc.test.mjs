@@ -825,3 +825,59 @@ test('ціль: межі введення', () => {
   assert.equal(goalPct(51), null);
   assert.equal(goalPct(''), null);
 });
+
+/* ── B-018: стрибок після перерви ── */
+import { jumpAfterBreak, BREAK_GAP_DAYS, BREAK_JUMP_KG } from '../js/calc.js';
+
+/** Вигаданий рівний ряд 80 кг з N днів тому до вказаного дня (включно). */
+const flat = (from, to, kg = 80) => {
+  const out = [];
+  for (let i = from; i >= to; i--) out.push({ date: ago(i), weight: kg });
+  return out;
+};
+
+test('jumpAfterBreak: константи — два дні без ваг і кілограм', () => {
+  assert.equal(BREAK_GAP_DAYS, 3);
+  assert.equal(BREAK_JUMP_KG, 1);
+});
+
+test('jumpAfterBreak: перерва й стрибок ≥ 1 кг → є; межа 1 кг включно', () => {
+  const base = flat(20, 3);                                  // останнє зважування 3 дні тому
+  assert.equal(jumpAfterBreak([...base, { date: ago(0), weight: 81.5 }], 'cut', todayISO()), true);
+  assert.equal(jumpAfterBreak([...base, { date: ago(0), weight: 81 }], 'cut', todayISO()), true);
+  assert.equal(jumpAfterBreak([...base, { date: ago(0), weight: 80.9 }], 'cut', todayISO()), false);
+});
+
+test('jumpAfterBreak: без перерви стрибок — це шум, рядка немає', () => {
+  assert.equal(jumpAfterBreak([...flat(20, 1), { date: ago(0), weight: 82 }], 'cut', todayISO()), false);
+  // один день без ваг — ще не перерва
+  assert.equal(jumpAfterBreak([...flat(20, 2), { date: ago(0), weight: 82 }], 'cut', todayISO()), false);
+});
+
+test('jumpAfterBreak: вага нижча за тренд — пояснювати нічого', () => {
+  assert.equal(jumpAfterBreak([...flat(20, 5), { date: ago(0), weight: 78 }], 'cut', todayISO()), false);
+});
+
+test('jumpAfterBreak: стрибок рахується від тренду до сьогодні, а не від останнього сирого', () => {
+  // тренд ~80, останнє сире 82 (шум), сьогодні 81.2: від сирого −0.8, від тренду +1.2
+  const e = [...flat(30, 6), { date: ago(5), weight: 82 }, { date: ago(0), weight: 81.2 }];
+  assert.equal(jumpAfterBreak(e, 'cut', todayISO()), true);
+});
+
+test('jumpAfterBreak: на наборі ріст — не регрес; на підтримці пояснюємо', () => {
+  const e = [...flat(20, 4), { date: ago(0), weight: 82 }];
+  assert.equal(jumpAfterBreak(e, 'gain', todayISO()), false);
+  assert.equal(jumpAfterBreak(e, 'hold', todayISO()), true);
+});
+
+test('jumpAfterBreak: без сьогоднішнього зважування, з одним записом і з записами без ваги', () => {
+  assert.equal(jumpAfterBreak(flat(20, 4), 'cut', todayISO()), false);
+  assert.equal(jumpAfterBreak([{ date: ago(0), weight: 82 }], 'cut', todayISO()), false);
+  // день з одними перемикачами не закриває перерву
+  const e = [...flat(20, 5), { date: ago(2), weight: null, protein: true }, { date: ago(0), weight: 82 }];
+  assert.equal(jumpAfterBreak(e, 'cut', todayISO()), true);
+});
+
+test('jumpAfterBreak: довга перерва з тижнем і більше теж рахується', () => {
+  assert.equal(jumpAfterBreak([...flat(40, 12), { date: ago(0), weight: 81.5 }], 'cut', todayISO()), true);
+});

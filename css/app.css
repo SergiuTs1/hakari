@@ -194,6 +194,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .entry__input::placeholder { color: var(--hairline); }
 .entry__unit { font-size: 15px; color: var(--fg-dim); }
 .entry__done { font: var(--t-label); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--fg-dim); }
+.entry__note { color: var(--fg-dim); font-size: 14px; line-height: 1.6; margin: 10px 0 0; max-width: 34ch; }
 
 .entry__save {
   position: relative;
