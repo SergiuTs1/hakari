@@ -38,6 +38,11 @@
     <span class="okaeri__word">з поверненням</span>
     <p class="okaeri__text" id="okaeri-text"></p>
     <p class="okaeri__why" id="okaeri-why" hidden></p>
+    <!-- план «якщо-то» (B-019): власне речення, написане наперед -->
+    <div class="ifthen" id="okaeri-plan" hidden>
+      <span class="ifthen__label">мій план на такий тиждень</span>
+      <p class="ifthen__text" id="okaeri-plan-text"></p>
+    </div>
   </div>
 
   <div class="enso-wrap" id="enso-wrap">
@@ -162,6 +167,12 @@
        Спокійне пояснення й пропозиція, не вимога. Тільки тут, не на «сьогодні». -->
   <div class="plateau" id="plateau" hidden>
     <p class="plateau__lead">вага й талія стоять уже кілька тижнів.<br>так буває на кожному довгому шляху.</p>
+    <!-- План «якщо-то» (B-019): одразу під першим рядком, бо саме для
+         цього моменту його й писали. Порожній — блоку немає. -->
+    <div class="ifthen" id="plateau-plan" hidden>
+      <span class="ifthen__label">мій план на такий тиждень</span>
+      <p class="ifthen__text" id="plateau-plan-text"></p>
+    </div>
     <div class="kv kv--bare" id="plateau-fat" hidden>
       <span class="label">тренд жиру за цей час</span>
       <span class="kv__v" id="k-plateau-fat"></span>
@@ -410,6 +421,13 @@
       <label for="p-why" id="p-why-label">навіщо я почав</label>
       <textarea id="p-why" rows="2" maxlength="200" autocomplete="off"
                 placeholder="одне речення — для дня, коли захочеться кинути"></textarea>
+    </div>
+    <!-- План «якщо-то» (B-019, PRACTICES 1.5). Те саме, що «навіщо я почав»:
+         необов'язкове, одноразове, видно лише в плато й на екрані повернення. -->
+    <div class="field field--why">
+      <label for="p-plan">коли вага стоїть або я випадаю з ритму, я…</label>
+      <textarea id="p-plan" rows="2" maxlength="200" autocomplete="off"
+                placeholder="одне речення наперед — для важкого тижня"></textarea>
     </div>
   </details>
 
