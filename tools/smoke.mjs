@@ -40,6 +40,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TEST_WEIGHT = '77.7';                  // вигадане число, живе тільки в браузері тесту
 const SCREENS = ['today', 'trend', 'log'];
 const TEST_WHY = 'щоб легко підніматись сходами';   // вигадане речення для B-006
+const TEST_PLAN = 'виходжу на довгу прогулянку';     // вигадане речення для B-019
 
 /* Локальна дата N днів тому — так само, як toISO() у calc.js. */
 function isoAgo(n) {
@@ -75,11 +76,16 @@ async function checkReturn(page, scheme) {
   okaeri ? pass('після 10 днів перерви видно «з поверненням»') : fail('екрана «з поверненням» немає');
   (await isHidden(page.locator('#okaeri-why')))
     ? pass('без речення екран повернення як раніше') : fail('порожнє «навіщо я почав» не сховане атрибутом hidden');
+  (await isHidden(page.locator('#okaeri-plan')))
+    ? pass('без плану «якщо-то» блоку на екрані повернення немає') : fail('порожній план «якщо-то» не схований');
 
   await page.click('#nav [data-screen="log"]');
   await page.locator('#fold-profile').evaluate(el => { el.open = true; });
   await page.fill('#p-why', TEST_WHY);
   await page.locator('#p-why').blur();
+  await page.waitForTimeout(300);
+  await page.fill('#p-plan', TEST_PLAN);
+  await page.locator('#p-plan').blur();
   await page.waitForTimeout(300);
   await page.click('#nav [data-screen="today"]');
   await page.waitForTimeout(300);
@@ -87,6 +93,8 @@ async function checkReturn(page, scheme) {
   const why = page.locator('#okaeri-why');
   (await why.isVisible()) && (await why.textContent()) === TEST_WHY
     ? pass('речення стоїть під «з поверненням»') : fail('речення на екрані повернення не з\'явилось');
+  !(await isHidden(page.locator('#okaeri-plan'))) && (await page.locator('#okaeri-plan-text').textContent()) === TEST_PLAN
+    ? pass('план «якщо-то» на екрані повернення') : fail('плану «якщо-то» на екрані повернення немає');
   await page.screenshot({ path: join(shots, `${scheme}-return-why.png`), fullPage: true });
 
   const result = await page.evaluate(async (why) => {
@@ -96,12 +104,26 @@ async function checkReturn(page, scheme) {
     await db.importAll({ app: 'hakari', version: 3, profile: { height: null, sex: null, startDate: null, reminder: '07:30' },
                          daily: [], weekly: [], photos: [] });
     const after = await db.getProfile();
-    return { inBackup: exported.profile.why, afterOld: after.why };
+    return { inBackup: exported.profile.why, afterOld: after.why,
+             planInBackup: exported.profile.plan, planAfterOld: after.plan };
   }, TEST_WHY);
   result.inBackup === TEST_WHY ? pass('речення йде в бекап') : fail(`у бекапі why = ${result.inBackup}`);
   result.afterOld === TEST_WHY
     ? pass('старий бекап без поля імпортується і речення не стирає')
     : fail(`після старого бекапу why = ${result.afterOld}`);
+  result.planInBackup === TEST_PLAN ? pass('план «якщо-то» йде в бекап') : fail(`у бекапі plan = ${result.planInBackup}`);
+  result.planAfterOld === TEST_PLAN
+    ? pass('старий бекап без плану імпортується і план не стирає')
+    : fail(`після старого бекапу plan = ${result.planAfterOld}`);
+
+  // бекап із планом відновлює його на чистому профілі
+  const restored = await page.evaluate(async (plan) => {
+    const db = await import('/js/db.js');
+    await db.setProfile({ plan: null });
+    await db.importAll({ app: 'hakari', version: 3, profile: { plan }, daily: [], weekly: [], photos: [] });
+    return (await db.getProfile()).plan;
+  }, TEST_PLAN);
+  restored === TEST_PLAN ? pass('план «якщо-то» відновлюється з бекапу') : fail(`після відновлення plan = ${restored}`);
 }
 
 /* Пройдене за місяць (B-007): без місяця даних блоку немає; талія пішла
@@ -258,6 +280,25 @@ async function checkPlateau(browser, url, scheme) {
   !/застряг|не працює|!/.test(words) ? pass('у блоці плато немає «застряг» і знаків оклику') : fail('тривожні слова в блоці плато');
   (await isHidden(page.locator('#plateau-marks')))
     ? pass('без білка й тренувань рядка поведінки в плато немає') : fail('рядок поведінки при нулях');
+  (await isHidden(page.locator('#plateau-plan')))
+    ? pass('без плану «якщо-то» блоку в плато немає') : fail('порожній план «якщо-то» в плато не схований');
+
+  // план «якщо-то» (B-019): уписаний у «записи» — стоїть у плато, на «сьогодні» його немає
+  await page.click('#nav [data-screen="log"]');
+  await page.locator('#fold-profile').evaluate(el => { el.open = true; });
+  await page.fill('#p-plan', TEST_PLAN);
+  await page.locator('#p-plan').blur();
+  await page.waitForTimeout(300);
+  await page.click('#nav [data-screen="trend"]');
+  await page.waitForTimeout(200);
+  !(await isHidden(page.locator('#plateau-plan'))) && (await page.locator('#plateau-plan-text').textContent()) === TEST_PLAN
+    ? pass('план «якщо-то» стоїть у плато') : fail('плану «якщо-то» в плато немає');
+  await page.screenshot({ path: join(shots, `${scheme}-plateau-plan.png`), fullPage: true });
+  await page.click('#nav [data-screen="today"]');
+  await page.waitForTimeout(200);
+  !(await page.locator('#s-today').textContent()).includes(TEST_PLAN)
+    ? pass('на «сьогодні» плану немає') : fail('план «якщо-то» потрапив на «сьогодні»');
+  await page.evaluate(async () => (await import('/js/db.js')).setProfile({ plan: null }));
 
   // поведінка поруч із результатом (B-011): білок 5 днів, тренувань нуль
   for (const i of [2, 5, 9, 14, 20]) await putRecord(page, 'daily', { date: isoAgo(i), weight: 80, protein: true });
@@ -692,6 +733,8 @@ try {
     await page2.reload({ waitUntil: 'networkidle' });
     (await isHidden(page2.locator('#okaeri-why')))
       ? pass('у звичайний день речення немає') : fail('у звичайний день речення не сховане');
+    (await isHidden(page2.locator('#okaeri-plan')))
+      ? pass('у звичайний день плану «якщо-то» немає') : fail('у звичайний день план не схований');
     await ctx2.close();
 
     await checkMonth(browser, url, scheme);

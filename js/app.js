@@ -265,6 +265,7 @@ function renderToday() {
     const why = $('okaeri-why');
     why.textContent = state.profile.why || '';
     why.hidden = !state.profile.why;
+    showPlan('okaeri-plan');
     $('enso-wrap').hidden = true;
   } else {
     ok.hidden = true;
@@ -511,6 +512,7 @@ function renderPlateau() {
     : plateau({ series, weekly: state.weekly, fat, photos: state.photos, phase: phase(), phases: state.profile.phases });
   state.plateauPhotos = p?.photos ?? null;
   $('plateau').hidden = !p;
+  showPlan('plateau-plan');
   if (!p) return;
   // ті самі дні, що й плато, від його початку до сьогодні включно
   fillTally('plateau-marks', 'plateau', marksTally(state.entries, p.days + 1, todayISO()));
@@ -691,16 +693,19 @@ function bindLog() {
     renderAll();
   });
 
-  /* «навіщо я почав» — по change, як решта профілю. Порожнє стирає. */
-  $('p-why').addEventListener('change', async () => {
-    const v = $('p-why').value.replace(/\s+/g, ' ').trim().slice(0, 200) || null;
-    if (v === (state.profile.why ?? null)) return;
-    state.profile = { ...state.profile, why: v };
-    await db.setProfile({ why: v });
-    renderToday();                       // речення живе на екрані «з поверненням»
-    renderLog();
-    toast('збережено');
-  });
+  /* «навіщо я почав» і план «якщо-то» (B-019) — по change, як решта
+     профілю. Порожнє стирає. Обидва речення живуть лише на екрані
+     «з поверненням» (план — ще й у плато на «тренд»). */
+  for (const [id, key] of [['p-why', 'why'], ['p-plan', 'plan']]) {
+    $(id).addEventListener('change', async () => {
+      const v = $(id).value.replace(/\s+/g, ' ').trim().slice(0, 200) || null;
+      if (v === (state.profile[key] ?? null)) return;
+      state.profile = { ...state.profile, [key]: v };
+      await db.setProfile({ [key]: v });
+      renderAll();
+      toast('збережено');
+    });
+  }
 
   /* Обміри зберігаються так само, як профіль: по change, без кнопки.
      Тижневий ввід і так рідкий — не додаємо до нього ще один тап. */
@@ -872,6 +877,7 @@ function renderLog() {
 
   $('p-height').value = state.profile.height ?? '';
   if (document.activeElement !== $('p-why')) $('p-why').value = state.profile.why ?? '';
+  if (document.activeElement !== $('p-plan')) $('p-plan').value = state.profile.plan ?? '';
   $('p-why-label').textContent = state.profile.sex === 'f' ? 'навіщо я почала' : 'навіщо я почав';
 
   for (const b of $('p-phase').children) {
@@ -1279,6 +1285,14 @@ function toast(msg, ms = 1900) {
   t.classList.add('is-on');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('is-on'), ms);
+}
+
+/* План «якщо-то» (B-019) у блоці `id`: textContent — це текст людини.
+   Порожнє поле — блоку немає, і ніде нічого не нагадує. */
+function showPlan(id) {
+  const plan = state.profile.plan || '';
+  $(`${id}-text`).textContent = plan;
+  $(id).hidden = !plan;
 }
 
 function plural(n, one, few, many) {
