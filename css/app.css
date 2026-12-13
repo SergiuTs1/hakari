@@ -617,6 +617,12 @@ dialog::backdrop { background: var(--backdrop); }
 /* власні слова — тим самим засічковим, що й «з поверненням», без лапок і рамок */
 .okaeri__why { font-family: var(--f-serif); font-style: italic; color: var(--fg); font-size: 16px; line-height: 1.6; margin: 26px auto 0; max-width: 30ch; }
 
+/* план «якщо-то» (B-019): тихий підпис і власні слова тим самим засічковим */
+.ifthen { text-align: center; margin: 22px auto 0; max-width: 30ch; }
+.ifthen__label { display: block; font-size: 13px; color: var(--fg-dim); margin-bottom: 6px; }
+.ifthen__text { font-family: var(--f-serif); font-style: italic; color: var(--fg); font-size: 16px; line-height: 1.6; margin: 0; }
+.plateau .ifthen { margin: 14px auto 18px; }
+
 /* ─────────────────────────  обміри: ритм і печатка  ───────────────────────── */
 
 /* «звичний день» — поруч із підписом обмірів, тим самим тихим кеглем.
