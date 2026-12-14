@@ -819,6 +819,26 @@ test('ціль: лише на схудненні; без цілі чи з пог
   assert.equal(goalReached([], GOAL), null);
 });
 
+test('ціль: обміри до повернення на схуднення не входять у «два поспіль» (B-020)', () => {
+  // ціль задана на схудненні, потім підтримка, потім знову схуднення
+  const fat = fatPts([23, 21, 19.5, 19.4, 19.3]);
+  const back = fat[3].date;                      // день повернення на схуднення
+  // без вікна — пару дали б обміри з підтримки
+  assert.equal(goalReached(fat, GOAL), fat[3].date);
+  // обмір на підтримці нижче цілі + один після повернення — ще ні
+  assert.equal(goalReached(fat.slice(0, 4), GOAL, 'cut', back), null);
+  // два після повернення — так
+  assert.equal(goalReached(fat, GOAL, 'cut', back), fat[4].date);
+});
+
+test('ціль: вікно — пізніший з двох днів, цілі чи повернення', () => {
+  const fat = fatPts([19, 19, 19, 19]);
+  // повернення раніше за ціль — рахуємо від цілі
+  assert.equal(goalReached(fat, { pct: 20, date: fat[3].date }, 'cut', fat[0].date), null);
+  // null — схуднення від початку історії, вікно від дня цілі
+  assert.equal(goalReached(fat, { pct: 20, date: fat[1].date }, 'cut', null), fat[2].date);
+});
+
 test('ціль: межі введення', () => {
   assert.equal(goalPct('15,5'), 15.5);
   assert.equal(goalPct(2), null);

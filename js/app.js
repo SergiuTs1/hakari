@@ -7,7 +7,8 @@ import {
   rateWarning, isFlatRate, fmtRate, buildFatSeries, fatRatePerMonth,
   isRecomposition, usualWeekday, previousMeasure,
   phaseAt, withPhase, measureDrop, totalIsPassed, plateau,
-  withHoldBreak, holdUntil, dueReturn, goalPct, goalReached, jumpAfterBreak,
+  withHoldBreak, holdUntil, dueReturn, goalPct, goalReached, jumpAfterBreak, cutSince,
+  GOAL_MIN_PCT, GOAL_MAX_PCT,
   CONSISTENCY_GOAL, FAST_LOSS_PCT, FAST_GAIN_PCT, MEASURE_STALE_DAYS,
 } from './calc.js';
 import { monthBack } from './calc.js';
@@ -666,9 +667,13 @@ function bindLog() {
      збереження поле знову порожнє — число цілі не показується ніде. */
   $('p-goal').addEventListener('change', async () => {
     const inp = $('p-goal');
-    const pct = goalPct(inp.value.trim());
+    const typed = inp.value.trim();
+    const pct = goalPct(typed);
     inp.value = '';
-    if (pct == null) { renderLog(); return; }   // тихо відкочуємо
+    /* поза межами — не мовчки: тихий підпис без числа й без червоного (B-020) */
+    $('p-goal-bad').textContent = `не збережено — число від ${GOAL_MIN_PCT} до ${GOAL_MAX_PCT}`;
+    $('p-goal-bad').hidden = pct != null || !typed;
+    if (pct == null) { renderLog(); return; }
     const goal = { pct, date: todayISO() };
     state.profile = { ...state.profile, goal };
     await db.setProfile({ goal });
@@ -788,7 +793,8 @@ async function clearGoal() {
 
 /** Дата обміру, на якому ціль етапу досягнута, або null (B-009). */
 function reachedGoal() {
-  return goalReached(buildFatSeries(state.weekly, state.profile), state.profile.goal, phase());
+  return goalReached(buildFatSeries(state.weekly, state.profile), state.profile.goal, phase(),
+    cutSince(state.profile.phases, todayISO()));
 }
 
 /** Поточний етап: 'cut' | 'hold' | 'gain' (D-009). */
@@ -905,6 +911,7 @@ function renderLog() {
   $('p-goal').placeholder = goal ? 'збережено' : '—';
   $('p-goal-hint').hidden = !cut || !!goal;
   $('p-goal-clear').hidden = !cut || !goal;
+  if (!cut) $('p-goal-bad').hidden = true;
   $('goal-done').hidden = !reachedGoal();
   for (const b of $('p-sex').children) {
     b.setAttribute('aria-checked', String(b.dataset.sex === state.profile.sex));
