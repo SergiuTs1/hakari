@@ -591,6 +591,45 @@ async function checkGoal(browser, url, scheme) {
   p.goal === null && !p.phases.length && (await isHidden(page.locator('#goal-done')))
     ? pass('«лишити схуднення»: ціль стерта, етап той самий') : fail(`після «лишити» ${JSON.stringify(p)}`);
 
+  /* B-020: обмір, зроблений на підтримці, не входить у «два поспіль».
+     Ціль задана на схудненні, потім підтримка (обмір 7 днів тому, нижче
+     цілі), повернення на схуднення 3 дні тому і один обмір сьогодні. */
+  const goalOld = { pct: Number(GOAL), date: isoAgo(21) };
+  await setProfile({ goal: goalOld, phases: [{ date: isoAgo(20), phase: 'hold' }, { date: isoAgo(3), phase: 'cut' }] });
+  await go();
+  (await isHidden(page.locator('#goal-done')))
+    ? pass('обмір з підтримки + один після повернення — відмітки немає') : fail('відмітка з обміру, зробленого на підтримці');
+  await setProfile({ phases: [{ date: isoAgo(20), phase: 'hold' }, { date: isoAgo(10), phase: 'cut' }] });
+  await go();
+  !(await isHidden(page.locator('#goal-done')))
+    ? pass('два обміри після повернення на схуднення — відмітка є') : fail('відмітки немає після двох обмірів на схудненні');
+  await setProfile({ phases: [], goal: null });
+
+  /* B-020: число поза 3–50 не відкидається мовчки — тихий підпис без
+     числа й без червоного; правильне число підпис прибирає. */
+  await go();
+  await page.locator('#fold-profile').evaluate(el => { el.open = true; });
+  await page.fill('#p-goal', '70');
+  await page.locator('#p-goal').blur();
+  await page.waitForTimeout(300);
+  const bad = page.locator('#p-goal-bad');
+  const badText = await bad.innerText().catch(() => '');
+  const [badColor, hintColor] = await page.evaluate(() => [
+    getComputedStyle(document.getElementById('p-goal-bad')).color,
+    getComputedStyle(document.getElementById('p-goal-hint')).color,
+  ]);
+  !(await isHidden(bad)) && badText.includes('від 3 до 50') && !badText.includes('70') && badColor === hintColor
+    ? pass('ціль поза межами: тихий підпис без числа, колір звичайної підказки')
+    : fail(`підпис поза межами: «${badText}», колір ${badColor} проти ${hintColor}`);
+  (await profile()).goal == null && (await page.inputValue('#p-goal')) === ''
+    ? pass('ціль поза межами не збережена, поле порожнє') : fail('число поза межами потрапило в профіль чи лишилось у полі');
+  await page.fill('#p-goal', GOAL);
+  await page.locator('#p-goal').blur();
+  await page.waitForTimeout(300);
+  (await isHidden(bad)) && (await profile()).goal?.pct === Number(GOAL)
+    ? pass('правильне число прибирає підпис') : fail('підпис лишився після правильного числа');
+  await setProfile({ goal: null });
+
   // ціль, якої ще не досягнуто, можна прибрати
   await setProfile({ goal: { pct: 5, date: isoAgo(0) } });
   await go();

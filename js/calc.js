@@ -571,12 +571,16 @@ export function goalPct(v) {
 }
 
 /** Дата обміру, на якому ціль етапу вважається досягнутою, або null.
-    `goal` — {pct, date}; `fat` — ряд з buildFatSeries. */
-export function goalReached(fat, goal, phase = DEFAULT_PHASE) {
+    `goal` — {pct, date}; `fat` — ряд з buildFatSeries; `since` — день
+    останнього переходу на схуднення (`cutSince`). Обміри, зроблені до
+    нього, у «два поспіль» не входять: ціль переживає ручне перемикання
+    етапу, а обмір із підтримки чи набору — не обмір схуднення (B-020). */
+export function goalReached(fat, goal, phase = DEFAULT_PHASE, since = null) {
   if (phase !== 'cut' || !goal || goalPct(goal.pct) == null || !goal.date) return null;
+  const from = since && since > goal.date ? since : goal.date;
   let run = 0;
   for (const p of fat) {
-    if (p.date < goal.date) continue;
+    if (p.date < from) continue;
     run = p.trend <= goal.pct ? run + 1 : 0;
     if (run >= GOAL_RUN) return p.date;
   }
