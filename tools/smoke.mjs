@@ -97,6 +97,32 @@ async function checkReturn(page, scheme) {
     ? pass('план «якщо-то» на екрані повернення') : fail('плану «якщо-то» на екрані повернення немає');
   await page.screenshot({ path: join(shots, `${scheme}-return-why.png`), fullPage: true });
 
+  /* B-023: короткі речення не обрізані; два речення по 200 символів не
+     зсувають поле ваги й перемикачі нижче першого екрана (375×812), тап
+     по реченню розгортає його. */
+  const clipped = id => page.locator(`#${id}`).evaluate(el => el.scrollHeight > el.clientHeight + 1);
+  !(await clipped('okaeri-why')) && !(await clipped('okaeri-plan-text'))
+    ? pass('короткі речення на екрані повернення не обрізані') : fail('коротке речення обрізане');
+  const LONG = (s => s.repeat(Math.ceil(200 / s.length)).slice(0, 200))('щоб спокійно підніматись сходами й довго гуляти без задишки, ');
+  await page.evaluate(async (t) => (await import('/js/db.js')).setProfile({ why: t, plan: t }), LONG);
+  await page.reload({ waitUntil: 'networkidle' });
+  const firstScreen = await page.evaluate(() => {
+    const navTop = document.getElementById('nav').getBoundingClientRect().top;
+    // від верху документа, а не вікна: після reload сторінка буває зсунута на кілька px
+    const bottom = sel => document.querySelector(sel).getBoundingClientRect().bottom + window.scrollY;
+    return { navTop, weight: bottom('#weight'), toggles: bottom('.toggles') };
+  });
+  firstScreen.weight <= firstScreen.navTop && firstScreen.toggles <= firstScreen.navTop
+    ? pass('два речення по 200 символів: поле ваги й перемикачі на першому екрані')
+    : fail(`поле ваги нижче першого екрана: ${JSON.stringify(firstScreen)}`);
+  await page.screenshot({ path: join(shots, `${scheme}-return-long.png`), fullPage: false });
+  const whyH = await page.locator('#okaeri-why').evaluate(el => el.clientHeight);
+  await page.click('#okaeri-why');
+  const whyOpen = await page.locator('#okaeri-why').evaluate(el => ({ h: el.clientHeight, clip: el.scrollHeight > el.clientHeight + 1 }));
+  whyOpen.h > whyH && !whyOpen.clip
+    ? pass('тап по реченню розгортає його повністю') : fail(`речення не розгорнулось: ${whyH} → ${JSON.stringify(whyOpen)}`);
+  await page.evaluate(async (p) => (await import('/js/db.js')).setProfile(p), { why: TEST_WHY, plan: TEST_PLAN });
+
   const result = await page.evaluate(async (why) => {
     const db = await import('/js/db.js');
     const exported = await db.exportAll();

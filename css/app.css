@@ -623,6 +623,21 @@ dialog::backdrop { background: var(--backdrop); }
 .ifthen__text { font-family: var(--f-serif); font-style: italic; color: var(--fg); font-size: 16px; line-height: 1.6; margin: 0; }
 .plateau .ifthen { margin: 14px auto 18px; }
 
+/* B-023: на екрані повернення кожне власне речення — не довше двох рядків,
+   далі три крапки; тап розгортає. Так при двох реченнях по 200 символів
+   поле ваги й перемикачі лишаються на першому екрані (375×812). Короткі
+   речення від цього не змінюються. */
+.okaeri .okaeri__why,
+.okaeri .ifthen__text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.okaeri .okaeri__why.is-open,
+.okaeri .ifthen__text.is-open { display: block; -webkit-line-clamp: none; line-clamp: none; }
+
 /* ─────────────────────────  обміри: ритм і печатка  ───────────────────────── */
 
 /* «звичний день» — поруч із підписом обмірів, тим самим тихим кеглем.
