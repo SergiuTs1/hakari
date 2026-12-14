@@ -19,7 +19,7 @@ const $ = id => document.getElementById(id);
 
 /* Версія коду. Піднімати разом з CACHE у sw.js — показується внизу «записи»,
    щоб з телефону було видно, що саме зараз працює. */
-const VERSION = 39;
+const VERSION = 40;
 
 /* стан у пам'яті: усе перемальовуємо з нього, щоб не смикати базу */
 const state = {
@@ -266,6 +266,7 @@ function renderToday() {
     why.textContent = state.profile.why || '';
     why.hidden = !state.profile.why;
     showPlan('okaeri-plan');
+    for (const id of ['okaeri-why', 'okaeri-plan-text']) $(id).classList.remove('is-open');
     $('enso-wrap').hidden = true;
   } else {
     ok.hidden = true;
@@ -334,6 +335,13 @@ function splitKg(v) {
 
 function bindEntry() {
   const input = $('weight');
+
+  /* Екран повернення (B-023): власні речення там обрізані до двох рядків,
+     щоб поле ваги лишалось на першому екрані; тап по реченню розгортає
+     його повністю і згортає назад. */
+  for (const id of ['okaeri-why', 'okaeri-plan-text']) {
+    $(id).addEventListener('click', () => $(id).classList.toggle('is-open'));
+  }
 
   input.addEventListener('input', validateEntry);
   input.addEventListener('keydown', e => {
