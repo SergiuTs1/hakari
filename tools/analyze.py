@@ -7,6 +7,8 @@
 
 Друкує в термінал: тренд ваги й жиру за останній квартал (91 день),
 темп ваги по календарних місяцях і кількість днів зі зважуванням.
+Неповний місяць (край кварталу чи початок записів) підписаний днями
+вікна: «вересень з 12», «грудень до 7».
 Кінець кварталу — останній день з даними в бекапі (або --end).
 
 Тренди рахуються тією самою EMA, що й у js/calc.js: вага α 0.1 по днях,
@@ -136,10 +138,28 @@ def month_spans(start, end):
     """Календарні місяці, обрізані кварталом: [(рік, місяць, від, до)]."""
     spans, d = [], start
     while d <= end:
-        nxt = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
-        spans.append((d.year, d.month, d, min(end, nxt - timedelta(days=1))))
-        d = nxt
+        spans.append((d.year, d.month, d, min(end, month_end(d))))
+        d = month_end(d) + timedelta(days=1)
     return spans
+
+
+def month_end(d):
+    nxt = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    return nxt - timedelta(days=1)
+
+
+def month_label(m):
+    """«вересень», а для неповного місяця — з днями вікна: «вересень з 12»,
+    «грудень до 7», «червень 3–20»."""
+    name = MONTHS[m['month'] - 1]
+    if not m.get('partial'):
+        return name
+    a, b = parse(m['window_from']), parse(m['to'])
+    if b == month_end(b):
+        return f'{name} з {a.day}'
+    if a.day == 1:
+        return f'{name} до {b.day}'
+    return f'{name} {a.day}–{b.day}'
 
 
 def last_data_day(payload):
@@ -187,7 +207,14 @@ def analyze(payload, end=None):
         if not weighins:
             continue    # місяць без зважувань — не рядок «0», його просто немає
         change = p1['trend'] - p0['trend']
+        # Вікно місяця: квартал обрізає перший і останній місяць, а ряд
+        # починається з першого зважування. Неповний місяць підписуємо
+        # днями вікна (B-021), інакше темп за кілька днів читається як місячний.
+        w_from = max(a, parse(p0['date']))
+        whole = w_from.day == 1 and b == month_end(b)
         months.append({'year': y, 'month': m, 'from': iso(a), 'to': iso(b),
+                       'window_from': iso(w_from), 'window_days': (b - w_from).days + 1,
+                       'partial': not whole,
                        'change': change, 'per_week': change / days * 7,
                        'weighins': weighins,
                        'phase': phase_at(profile.get('phases'), iso(b))})
@@ -239,7 +266,7 @@ def report(r):
     if r['months']:
         lines += ['', 'по місяцях (тренд ваги)']
         for m in r['months']:
-            lines.append(f'  {MONTHS[m["month"] - 1]:<9} {signed(m["change"], 1):>6} кг   '
+            lines.append(f'  {month_label(m):<15} {signed(m["change"], 1):>6} кг   '
                          f'{signed(m["per_week"], 2):>6} кг/тиж   '
                          f'зважувань {m["weighins"]:<3} {PHASES[m["phase"]]}')
     lines += ['', 'Тренд — згладжена лінія (EMA), як на телефоні. Жир — власна лінійка US Navy:',

@@ -87,6 +87,40 @@ test('analyze.py: --end обрізає квартал, пізніші дані �
   assert.ok(out.months.every(m => m.to <= '2026-09-15'));
 });
 
+test('analyze.py: неповний місяць підписаний днями вікна (B-021)', () => {
+  const b = fakeBackup();
+  // останній день з даними — 27 листопада: вересень і жовтень повні,
+  // листопад — до 27
+  const full = JSON.parse(run(b, '--json').stdout);
+  assert.equal(full.end, '2026-11-27');
+  assert.deepEqual(full.months.map(m => m.partial), [false, false, true]);
+  const fullText = run(b).stdout;
+  assert.match(fullText, /  вересень +[−+]/);
+  assert.match(fullText, /листопад до 27 /);
+
+  // квартал 2026-07-14 — 2026-10-12: липень обрізаний початком, жовтень — кінцем
+  const out = JSON.parse(run(b, '--json', '--end', '2026-10-12').stdout);
+  assert.equal(out.start, '2026-07-14');
+  const [jul, aug, sep, oct] = out.months;
+  assert.deepEqual([jul.partial, aug.partial, sep.partial, oct.partial], [true, false, false, true]);
+  assert.equal(jul.window_from, '2026-07-14');
+  assert.equal(jul.window_days, 18);
+  assert.equal(oct.window_days, 12);
+  const text = run(b, '--end', '2026-10-12').stdout;
+  assert.match(text, /липень з 14 /);
+  assert.match(text, /жовтень до 12 /);
+  assert.match(text, /  серпень +[−+]/);              // повний місяць — лише назва
+
+  // записи почались посеред місяця: вікно від першого зважування
+  const late = fakeBackup();
+  late.daily = late.daily.filter(r => r.date >= '2026-09-12');
+  const lo = JSON.parse(run(late, '--json').stdout);
+  assert.equal(lo.months[0].month, 9);
+  assert.equal(lo.months[0].window_from, '2026-09-12');
+  assert.equal(lo.months[0].window_days, 19);
+  assert.match(run(late).stdout, /вересень з 12 /);
+});
+
 test('analyze.py: звіт у терміналі — без цілей і без «провальних» слів', () => {
   const r = run(fakeBackup());
   assert.equal(r.status, 0, r.stderr);
