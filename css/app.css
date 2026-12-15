@@ -32,8 +32,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   max-width: var(--measure);
   margin: 0 auto;
   padding: 0 var(--gutter);
-  padding-top: max(26px, env(safe-area-inset-top));
-  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  padding-top: max(26px, var(--safe-top));
+  padding-bottom: calc(96px + var(--safe-bottom));
   min-height: 100vh;
   min-height: 100dvh;
 }
@@ -537,7 +537,7 @@ dialog::backdrop { background: var(--backdrop); }
   gap: 4px;
   background: var(--bg);
   border-top: 1px solid var(--hairline);
-  padding: 15px 0 calc(15px + env(safe-area-inset-bottom));
+  padding: 15px 0 calc(15px + var(--safe-bottom));
 }
 
 /* Контент іде під панель, а не обрізається об неї. Глухий фон лишається
@@ -596,7 +596,7 @@ dialog::backdrop { background: var(--backdrop); }
 
 .toast {
   position: fixed;
-  left: 50%; bottom: calc(104px + env(safe-area-inset-bottom));
+  left: 50%; bottom: calc(104px + var(--safe-bottom));
   transform: translate(-50%, 8px);
   background: var(--fg); color: var(--bg);
   font: var(--t-label); letter-spacing: var(--ls-label); text-transform: uppercase;
@@ -611,7 +611,10 @@ dialog::backdrop { background: var(--backdrop); }
 .toast.is-on { opacity: 1; transform: translate(-50%, 0); }
 
 /* екран повернення */
-.okaeri { text-align: center; padding: 40px 0 var(--stack-lg); }
+/* B-024: відступи щільніші, ніж були (40 / 44 px): на iPhone 375×812 з
+   домашнього екрана безпечні зони забирають ~78 px, і з двома довгими
+   реченнями низ перемикачів інакше заходив під навігацію. */
+.okaeri { text-align: center; padding: 24px 0 28px; }
 .okaeri__word { font-family: var(--f-serif); font-size: 25px; display: block; margin-bottom: 18px; }
 .okaeri__text { color: var(--fg-dim); font-size: 14px; line-height: 1.85; }
 /* власні слова — тим самим засічковим, що й «з поверненням», без лапок і рамок */

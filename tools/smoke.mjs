@@ -41,6 +41,7 @@ const TEST_WEIGHT = '77.7';                  // вигадане число, ж�
 const SCREENS = ['today', 'trend', 'log'];
 const TEST_WHY = 'щоб легко підніматись сходами';   // вигадане речення для B-006
 const TEST_PLAN = 'виходжу на довгу прогулянку';     // вигадане речення для B-019
+const SAFE = { top: 44, bottom: 34 };                 // безпечні зони iPhone 375×812 з домашнього екрана (B-024)
 
 /* Локальна дата N днів тому — так само, як toISO() у calc.js. */
 function isoAgo(n) {
@@ -106,6 +107,19 @@ async function checkReturn(page, scheme) {
   const LONG = (s => s.repeat(Math.ceil(200 / s.length)).slice(0, 200))('щоб спокійно підніматись сходами й довго гуляти без задишки, ');
   await page.evaluate(async (t) => (await import('/js/db.js')).setProfile({ why: t, plan: t }), LONG);
   await page.reload({ waitUntil: 'networkidle' });
+  /* B-024: у Chromium env(safe-area-inset-*) = 0, а на iPhone 375×812 з
+     домашнього екрана це ~44 px зверху й ~34 px знизу. Підставляємо їх
+     через обгортку --safe-top / --safe-bottom з tokens.css і спершу
+     перевіряємо, що підстановка справді дійшла до каркаса й навігації:
+     інакше перевірка нижче мовчки міряла б без безпечних зон. */
+  const safe = await page.addStyleTag({ content: `:root { --safe-top: ${SAFE.top}px; --safe-bottom: ${SAFE.bottom}px; }` });
+  const applied = await page.evaluate(() => ({
+    top: getComputedStyle(document.querySelector('.app')).paddingTop,
+    nav: getComputedStyle(document.getElementById('nav')).paddingBottom,
+  }));
+  applied.top === `${SAFE.top}px` && applied.nav === `${15 + SAFE.bottom}px`
+    ? pass(`безпечні зони iPhone підставлені (${SAFE.top} / ${SAFE.bottom} px)`)
+    : fail(`безпечні зони не дійшли до розмітки: ${JSON.stringify(applied)}`);
   const firstScreen = await page.evaluate(() => {
     const navTop = document.getElementById('nav').getBoundingClientRect().top;
     // від верху документа, а не вікна: після reload сторінка буває зсунута на кілька px
@@ -113,9 +127,10 @@ async function checkReturn(page, scheme) {
     return { navTop, weight: bottom('#weight'), toggles: bottom('.toggles') };
   });
   firstScreen.weight <= firstScreen.navTop && firstScreen.toggles <= firstScreen.navTop
-    ? pass('два речення по 200 символів: поле ваги й перемикачі на першому екрані')
-    : fail(`поле ваги нижче першого екрана: ${JSON.stringify(firstScreen)}`);
+    ? pass('два речення по 200 символів, безпечні зони iPhone: поле ваги й перемикачі над навігацією')
+    : fail(`поле ваги чи перемикачі під навігацією: ${JSON.stringify(firstScreen)}`);
   await page.screenshot({ path: join(shots, `${scheme}-return-long.png`), fullPage: false });
+  await safe.evaluate(el => el.remove());
   const whyH = await page.locator('#okaeri-why').evaluate(el => el.clientHeight);
   await page.click('#okaeri-why');
   const whyOpen = await page.locator('#okaeri-why').evaluate(el => ({ h: el.clientHeight, clip: el.scrollHeight > el.clientHeight + 1 }));
