@@ -20,7 +20,10 @@ const $ = id => document.getElementById(id);
 
 /* Версія коду. Піднімати разом з CACHE у sw.js — показується внизу «записи»,
    щоб з телефону було видно, що саме зараз працює. */
-const VERSION = 42;
+const VERSION = 43;
+
+/* Речення екрана повернення, що розгортаються тапом (B-023, B-025). */
+const EXPANDABLE = ['okaeri-why', 'okaeri-plan-text'];
 
 /* стан у пам'яті: усе перемальовуємо з нього, щоб не смикати базу */
 const state = {
@@ -184,6 +187,7 @@ function switchScreen(btn) {
     next.classList.add('is-active');
     window.scrollTo(0, 0);
     if (next.id === 's-trend') playChart($('chart'));   // мазок домальовується, коли його видно
+    if (next.id === 's-today') syncExpand();           // обрізане чи ні, видно лише на видимому екрані
   };
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -267,12 +271,13 @@ function renderToday() {
     why.textContent = state.profile.why || '';
     why.hidden = !state.profile.why;
     showPlan('okaeri-plan');
-    for (const id of ['okaeri-why', 'okaeri-plan-text']) $(id).classList.remove('is-open');
+    for (const id of EXPANDABLE) $(id).classList.remove('is-open');
     $('enso-wrap').hidden = true;
   } else {
     ok.hidden = true;
     $('enso-wrap').hidden = false;
   }
+  syncExpand();
 
   /* сьогоднішній запис, якщо вже є */
   const rec = todayRecord();
@@ -340,8 +345,13 @@ function bindEntry() {
   /* Екран повернення (B-023): власні речення там обрізані до двох рядків,
      щоб поле ваги лишалось на першому екрані; тап по реченню розгортає
      його повністю і згортає назад. */
-  for (const id of ['okaeri-why', 'okaeri-plan-text']) {
-    $(id).addEventListener('click', () => $(id).classList.toggle('is-open'));
+  for (const id of EXPANDABLE) {
+    const el = $(id);
+    const toggle = () => { el.classList.toggle('is-open'); syncExpand(); };
+    el.addEventListener('click', toggle);
+    el.addEventListener('keydown', e => {
+      if (el.getAttribute('role') === 'button' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(); }
+    });
   }
 
   input.addEventListener('input', validateEntry);
@@ -374,6 +384,26 @@ function bindEntry() {
          поле ваги просто під пальцем, поки цифру ще набирають */
       renderTally();
     });
+  }
+}
+
+/* B-025: речення на екрані повернення, що розгортаються тапом. Обрізане
+   (чи вже розгорнуте) — кнопка з aria-expanded, щоб VoiceOver казав
+   «згорнуто / розгорнуто»; коротке, що вміщається, — просто текст, без
+   обіцянки розгорнути нічого. Міряти можна лише на видимому екрані:
+   невидиме не має висоти, тож атрибути знімаємо до наступного показу. */
+function syncExpand() {
+  for (const id of EXPANDABLE) {
+    const el = $(id);
+    const open = el.classList.contains('is-open');
+    const can = el.clientHeight > 0 && (open || el.scrollHeight > el.clientHeight + 1);
+    if (can) {
+      el.setAttribute('role', 'button');
+      el.setAttribute('aria-expanded', String(open));
+      el.tabIndex = 0;
+    } else {
+      for (const a of ['role', 'aria-expanded', 'tabindex']) el.removeAttribute(a);
+    }
   }
 }
 
