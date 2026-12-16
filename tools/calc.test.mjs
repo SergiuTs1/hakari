@@ -901,3 +901,33 @@ test('jumpAfterBreak: без сьогоднішнього зважування, 
 test('jumpAfterBreak: довга перерва з тижнем і більше теж рахується', () => {
   assert.equal(jumpAfterBreak([...flat(40, 12), { date: ago(0), weight: 81.5 }], 'cut', todayISO()), true);
 });
+
+/* ── B-027: «повернення рахується» ── */
+import { warmReturn, WARM_RETURN_MIN, WARM_RETURN_MAX } from '../js/calc.js';
+
+test('warmReturn: межі перерви 2–6 днів (екран повернення — від 7)', () => {
+  assert.equal(WARM_RETURN_MIN, 2);
+  assert.equal(WARM_RETURN_MAX, 6);
+  // стан ДО збереження: останнє зважування N днів тому, сьогодні ще немає
+  const at = n => warmReturn(flat(30, n), todayISO());
+  assert.equal(at(1), false, 'учора зважувався — звичайне «записано»');
+  assert.equal(at(2), true);
+  assert.equal(at(4), true);
+  assert.equal(at(6), true);
+  assert.equal(at(7), false, 'від 7 днів — екран повернення, слово не дублюємо');
+  assert.equal(at(12), false);
+});
+
+test('warmReturn: не повторюється того самого дня', () => {
+  // сьогодні вага вже є — повторне збереження це правка, а не повернення
+  assert.equal(warmReturn([...flat(30, 4), { date: ago(0), weight: 80.2 }], todayISO()), false);
+  // сьогоднішній запис з одними перемикачами — ще не зважування
+  assert.equal(warmReturn([...flat(30, 4), { date: ago(0), weight: null, protein: true }], todayISO()), true);
+});
+
+test('warmReturn: перше зважування взагалі й дні з одними перемикачами', () => {
+  assert.equal(warmReturn([], todayISO()), false);
+  assert.equal(warmReturn([{ date: ago(3), weight: null, trained: true }], todayISO()), false);
+  // день з одними перемикачами перерву не закриває (як у jumpAfterBreak)
+  assert.equal(warmReturn([...flat(30, 5), { date: ago(1), weight: null, protein: true }], todayISO()), true);
+});

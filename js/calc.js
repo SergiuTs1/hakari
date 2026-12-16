@@ -737,6 +737,31 @@ export function jumpAfterBreak(entries, phase = DEFAULT_PHASE, today = todayISO(
   return now.weight - trend >= BREAK_JUMP_KG - 1e-9;
 }
 
+/* ── «повернення рахується» (B-027) ──────────────────────────
+ *
+ * Нагорода саме за повернення після пропуску найкраще тримає звичку
+ * (Milkman et al. 2021). Тож на першому збереженні ваги після 2–6 днів
+ * без зважувань замість «записано» стоїть тепле слово. Перерва — як на
+ * екрані повернення: днів від останнього зважування до сьогодні (1 —
+ * учора зважувався, перерви немає). Від 7 днів є екран повернення, там
+ * звичайне «записано». Дні з одними перемикачами перерву не закривають —
+ * так само, як у jumpAfterBreak.
+ *
+ * `entries` — стан ДО збереження: якщо сьогодні вага вже була, слово не
+ * повторюється (правка описки — не повернення).
+ */
+export const WARM_RETURN_MIN = 2;
+export const WARM_RETURN_MAX = 6;
+
+export function warmReturn(entries, today = todayISO()) {
+  const weighed = (entries || []).filter(e => e && typeof e.weight === 'number' && e.weight > 0);
+  if (weighed.some(e => e.date === today)) return false;
+  const before = weighed.filter(e => e.date < today).map(e => e.date).sort();
+  if (!before.length) return false;
+  const gap = daysBetween(before[before.length - 1], today);
+  return gap >= WARM_RETURN_MIN && gap <= WARM_RETURN_MAX;
+}
+
 /* Після скількох днів цифра вважається підстарілою й гасне.
    Десять, а не сім: пропущена неділя — не причина щось міняти. */
 export const MEASURE_STALE_DAYS = 10;

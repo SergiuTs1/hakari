@@ -7,7 +7,7 @@ import {
   rateWarning, isFlatRate, fmtRate, buildFatSeries, fatRatePerMonth,
   isRecomposition, usualWeekday, previousMeasure,
   phaseAt, withPhase, measureDrop, totalIsPassed, plateau,
-  withHoldBreak, holdUntil, dueReturn, goalPct, goalReached, jumpAfterBreak, cutSince,
+  withHoldBreak, holdUntil, dueReturn, goalPct, goalReached, jumpAfterBreak, warmReturn, cutSince,
   GOAL_MIN_PCT, GOAL_MAX_PCT,
   CONSISTENCY_GOAL, FAST_LOSS_PCT, FAST_GAIN_PCT, MEASURE_STALE_DAYS,
 } from './calc.js';
@@ -20,7 +20,10 @@ const $ = id => document.getElementById(id);
 
 /* Версія коду. Піднімати разом з CACHE у sw.js — показується внизу «записи»,
    щоб з телефону було видно, що саме зараз працює. */
-const VERSION = 42;
+const VERSION = 43;
+
+/* Тепле слово на першому зважуванні після короткої перерви (B-027). */
+const WARM_WORD = 'добре, що ти тут';
 
 /* стан у пам'яті: усе перемальовуємо з нього, щоб не смикати базу */
 const state = {
@@ -30,6 +33,7 @@ const state = {
   profile: null,
   range: 30,
   breakNote: null,   // дата, коли записано стрибок після перерви (B-018), тільки в пам'яті
+  warmDay: null,     // дата, коли перше зважування після 2–6 днів дало тепле слово (B-027), тільки в пам'яті
   metric: 'kg',          // що на графіку «тренд»: 'kg' або 'fat'
   compareMode: false,
   monthPhotos: null,    // id пари фото «місяць тому → зараз» (B-007)
@@ -299,6 +303,12 @@ function renderEntry() {
   input.placeholder = saved ? '' : '00.0';
   $('entry-unit').hidden = !!saved;      // «кг» без числа — самотній підпис
   $('entry-done').hidden = !saved;
+  /* B-027: після 2–6 днів без ваг на місці «записано» — тепле слово.
+     Те саме місце, той самий рядок: висоти екрану не додає. Про
+     пропуск і кількість днів — ні слова. До перезапуску, як і B-018. */
+  const warm = !!saved && state.warmDay === todayISO();
+  $('entry-done').textContent = warm ? WARM_WORD : 'записано';
+  $('entry-done').classList.toggle('is-warm', warm);
   /* B-018: пояснення стрибка після перерви — лише в той день, коли його
      записали, і лише до перезапуску: один раз, а не щоранку */
   $('entry-note').hidden = !(saved && state.breakNote === todayISO());
@@ -397,12 +407,14 @@ function validateEntry() {
 async function saveWeight() {
   const w = parseWeight($('weight').value);
   if (w === null) return;
+  /* рахуємо до запису: якщо сьогодні вага вже була, це правка, а не повернення */
+  if (warmReturn(state.entries, todayISO())) state.warmDay = todayISO();
   await upsertToday({ weight: w });
   /* Рахується в момент запису й живе тільки в пам'яті: після
      перезапуску рядка вже немає, сире число й стрибок не нагадуються. */
   state.breakNote = jumpAfterBreak(state.entries, phase(), todayISO()) ? todayISO() : null;
   $('weight').blur();
-  toast('записано');
+  toast(state.warmDay === todayISO() ? WARM_WORD : 'записано');
   renderAll();
 }
 

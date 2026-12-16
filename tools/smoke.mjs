@@ -729,6 +729,63 @@ async function checkAfterBreak(browser, url, scheme) {
   await ctx.close();
 }
 
+/* «Повернення рахується» (B-027): перше зважування після 2–6 днів без ваг —
+   на місці «записано» тепле слово; без перерви, після тижня й після
+   перезапуску — звичайне «записано». Слово стоїть у тому ж рядку: з
+   безпечними зонами поле ваги й перемикачі над навігацією. Числа вигадані. */
+async function checkWarmReturn(browser, url, scheme) {
+  const run = async (lastAgo) => {
+    const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, colorScheme: scheme });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => fail(`помилка сторінки: ${e.message}`));
+    page.on('console', m => { if (m.type() === 'error') fail(`помилка в консолі: ${m.text()}`); });
+    await page.goto(url, { waitUntil: 'networkidle' });
+    for (let i = 20; i >= lastAgo; i--) await putRecord(page, 'daily', { date: isoAgo(i), weight: 80 });
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.fill('#weight', '80.2');
+    await page.click('#save');
+    await page.waitForTimeout(400);
+    const done = page.locator('#entry-done');
+    return { ctx, page, done, text: ((await done.textContent()) || '').trim() };
+  };
+
+  let { ctx, page, done, text } = await run(3);
+  (await done.isVisible()) && text && text !== 'записано'
+    ? pass(`після 3 днів перерви тепле слово: «${text}»`) : fail(`після 3 днів перерви немає теплого слова: «${text}»`);
+  /пропуск|зрив|перерв|пропуст|\d|!/i.test(text)
+    ? fail(`у слові згадка про пропуск, число чи наказ: «${text}»`) : pass('у слові немає пропуску, чисел і наказів');
+  const toast = ((await page.locator('#toast').textContent().catch(() => '')) || '').trim();
+  toast && toast !== text ? fail(`сповіщення каже інше: «${toast}»`) : pass('сповіщення не дублює «записано»');
+  const safe = await page.addStyleTag({ content: `:root { --safe-top: ${SAFE.top}px; --safe-bottom: ${SAFE.bottom}px; }` });
+  const fs = await page.evaluate(() => {
+    const navTop = document.getElementById('nav').getBoundingClientRect().top;
+    const bottom = sel => document.querySelector(sel).getBoundingClientRect().bottom + window.scrollY;
+    const row = document.querySelector('.entry__row').getBoundingClientRect();
+    return { navTop, weight: bottom('#weight'), toggles: bottom('.toggles'), rowH: row.height };
+  });
+  fs.weight <= fs.navTop && fs.toggles <= fs.navTop
+    ? pass('з теплим словом і безпечними зонами поле ваги й перемикачі над навігацією')
+    : fail(`тепле слово зсунуло поле чи перемикачі: ${JSON.stringify(fs)}`);
+  await page.screenshot({ path: join(shots, `${scheme}-warm-return.png`), fullPage: false });
+  await safe.evaluate(el => el.remove());
+  /* правка описки того самого дня — слово лишається, але не з'являється вдруге після перезапуску */
+  await page.reload({ waitUntil: 'networkidle' });
+  ((await done.textContent()) || '').trim() === 'записано'
+    ? pass('після перезапуску — звичайне «записано»') : fail('тепле слово повторюється після перезапуску');
+  await page.fill('#weight', '80.4');
+  await page.click('#save');
+  await page.waitForTimeout(400);
+  ((await done.textContent()) || '').trim() === 'записано'
+    ? pass('повторне збереження того самого дня — без слова') : fail('слово повторюється того самого дня');
+  await ctx.close();
+
+  for (const n of [1, 9]) {
+    ({ ctx, done, text } = await run(n));
+    text === 'записано' ? pass(`перерва ${n} дн. — звичайне «записано»`) : fail(`перерва ${n} дн.: «${text}»`);
+    await ctx.close();
+  }
+}
+
 async function waitForServer(url, ms = 10000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -825,6 +882,7 @@ try {
     await checkHoldBreak(browser, url, scheme);
     await checkGoal(browser, url, scheme);
     await checkAfterBreak(browser, url, scheme);
+    await checkWarmReturn(browser, url, scheme);
   }
 } catch (e) {
   fail(`перевірка обірвалась: ${e.message}`);
