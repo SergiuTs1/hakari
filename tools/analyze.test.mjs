@@ -147,3 +147,19 @@ test('analyze.py: порожній бекап і чужий файл', () => {
   assert.notEqual(run({ app: 'other' }).status, 0);
   assert.notEqual(run('не json').status, 0);
 });
+
+test('analyze.py: --end пізніше за останні дані — місяць до останнього дня з даними (B-026)', () => {
+  const b = fakeBackup();
+  // останній день з даними — 27 листопада, --end — кінець грудня
+  const out = JSON.parse(run(b, '--json', '--end', '2026-12-31').stdout);
+  assert.equal(out.end, '2026-12-31');
+  const nov = out.months.find(m => m.month === 11);
+  assert.equal(nov.partial, true, 'листопад обірвався 27-го — не повний');
+  assert.equal(nov.to, '2026-11-27');
+  assert.equal(nov.window_days, 27);
+  assert.ok(!out.months.some(m => m.month === 12), 'грудня без даних у звіті немає');
+  // темп — той самий, що й без --end
+  const plain = JSON.parse(run(b, '--json').stdout).months.find(m => m.month === 11);
+  near(nov.per_week, plain.per_week, 'темп листопада');
+  assert.match(run(b, '--end', '2026-12-31').stdout, /листопад до 27 /);
+});

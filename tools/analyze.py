@@ -172,9 +172,14 @@ def analyze(payload, end=None):
     daily = payload.get('daily') or []
     weekly = payload.get('weekly') or []
     profile = payload.get('profile') or {}
-    end = end or last_data_day(payload)
+    data_end = last_data_day(payload)
+    end = end or data_end
     if end is None:
         return None
+    # Явний --end може стояти пізніше за останні дані. Вікно місяця тоді
+    # закінчується останнім днем з даними, а не --end (B-026): інакше
+    # місяць, де записи обірвались 27-го, підписаний як повний.
+    data_end = min(end, data_end) if data_end else end
     start = end - timedelta(days=QUARTER_DAYS - 1)
     s_iso, e_iso = iso(start), iso(end)
 
@@ -194,6 +199,9 @@ def analyze(payload, end=None):
 
     months = []
     for y, m, a, b in month_spans(start, end):
+        b = min(b, data_end)
+        if b < a:
+            continue    # місяць цілком після останніх даних — його просто немає
         p0 = at_or_before(series, iso(a - timedelta(days=1)))
         p1 = at_or_before(series, iso(b))
         if p1 is None or p1['date'] < iso(a):
