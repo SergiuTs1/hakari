@@ -104,6 +104,10 @@ async function checkReturn(page, scheme) {
   const clipped = id => page.locator(`#${id}`).evaluate(el => el.scrollHeight > el.clientHeight + 1);
   !(await clipped('okaeri-why')) && !(await clipped('okaeri-plan-text'))
     ? pass('короткі речення на екрані повернення не обрізані') : fail('коротке речення обрізане');
+  /* B-025: коротке речення нічого не обіцяє розгорнути — без aria-expanded */
+  const expanded = id => page.locator(`#${id}`).getAttribute('aria-expanded');
+  (await expanded('okaeri-why')) === null && (await expanded('okaeri-plan-text')) === null
+    ? pass('коротке речення без aria-expanded') : fail('коротке речення каже VoiceOver, що згорнуте');
   const LONG = (s => s.repeat(Math.ceil(200 / s.length)).slice(0, 200))('щоб спокійно підніматись сходами й довго гуляти без задишки, ');
   await page.evaluate(async (t) => (await import('/js/db.js')).setProfile({ why: t, plan: t }), LONG);
   await page.reload({ waitUntil: 'networkidle' });
@@ -132,10 +136,23 @@ async function checkReturn(page, scheme) {
   await page.screenshot({ path: join(shots, `${scheme}-return-long.png`), fullPage: false });
   await safe.evaluate(el => el.remove());
   const whyH = await page.locator('#okaeri-why').evaluate(el => el.clientHeight);
+  const ariaBefore = [await expanded('okaeri-why'), await expanded('okaeri-plan-text'),
+                      await page.locator('#okaeri-why').getAttribute('role')];
+  ariaBefore.join() === 'false,false,button'
+    ? pass('обрізані речення: кнопка з aria-expanded="false"') : fail(`обрізане речення без aria-expanded: ${JSON.stringify(ariaBefore)}`);
   await page.click('#okaeri-why');
+  (await expanded('okaeri-why')) === 'true' && (await expanded('okaeri-plan-text')) === 'false'
+    ? pass('тап розгортає — aria-expanded="true", друге речення не чіпає') : fail('після тапу aria-expanded не змінився');
   const whyOpen = await page.locator('#okaeri-why').evaluate(el => ({ h: el.clientHeight, clip: el.scrollHeight > el.clientHeight + 1 }));
   whyOpen.h > whyH && !whyOpen.clip
     ? pass('тап по реченню розгортає його повністю') : fail(`речення не розгорнулось: ${whyH} → ${JSON.stringify(whyOpen)}`);
+  await page.click('#okaeri-why');
+  (await expanded('okaeri-why')) === 'false'
+    ? pass('другий тап згортає — aria-expanded="false"') : fail('після другого тапу aria-expanded не повернувся');
+  await page.focus('#okaeri-plan-text');
+  await page.keyboard.press('Enter');
+  (await expanded('okaeri-plan-text')) === 'true'
+    ? pass('Enter на реченні розгортає його') : fail('Enter не розгортає речення');
   await page.evaluate(async (p) => (await import('/js/db.js')).setProfile(p), { why: TEST_WHY, plan: TEST_PLAN });
 
   const result = await page.evaluate(async (why) => {
