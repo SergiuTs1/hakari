@@ -905,13 +905,14 @@ test('jumpAfterBreak: довга перерва з тижнем і більше 
 /* ── B-027: «повернення рахується» ── */
 import { warmReturn, WARM_RETURN_MIN, WARM_RETURN_MAX } from '../js/calc.js';
 
-test('warmReturn: межі перерви 2–6 днів (екран повернення — від 7)', () => {
-  assert.equal(WARM_RETURN_MIN, 2);
+test('warmReturn: межі перерви 3–6 днів (D-022; екран повернення — від 7)', () => {
+  assert.equal(WARM_RETURN_MIN, 3);
   assert.equal(WARM_RETURN_MAX, 6);
   // стан ДО збереження: останнє зважування N днів тому, сьогодні ще немає
   const at = n => warmReturn(flat(30, n), todayISO());
   assert.equal(at(1), false, 'учора зважувався — звичайне «записано»');
-  assert.equal(at(2), true);
+  assert.equal(at(2), false, 'один пропущений день — ще не повернення (D-022)');
+  assert.equal(at(3), true);
   assert.equal(at(4), true);
   assert.equal(at(6), true);
   assert.equal(at(7), false, 'від 7 днів — екран повернення, слово не дублюємо');

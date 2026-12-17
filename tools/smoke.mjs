@@ -746,7 +746,7 @@ async function checkAfterBreak(browser, url, scheme) {
   await ctx.close();
 }
 
-/* «Повернення рахується» (B-027): перше зважування після 2–6 днів без ваг —
+/* «Повернення рахується» (B-027): перше зважування після 3–6 днів без ваг (D-022) —
    на місці «записано» тепле слово; без перерви, після тижня й після
    перезапуску — звичайне «записано». Слово стоїть у тому ж рядку: з
    безпечними зонами поле ваги й перемикачі над навігацією. Числа вигадані. */
@@ -785,6 +785,16 @@ async function checkWarmReturn(browser, url, scheme) {
     : fail(`тепле слово зсунуло поле чи перемикачі: ${JSON.stringify(fs)}`);
   await page.screenshot({ path: join(shots, `${scheme}-warm-return.png`), fullPage: false });
   await safe.evaluate(el => el.remove());
+  /* B-028: правка описки без перезапуску — сповіщення «записано», а не
+     слово вдруге. Сповіщення спершу гасимо, щоб читати саме нове. */
+  await page.evaluate(() => { const t = document.getElementById('toast'); t.textContent = ''; t.classList.remove('is-on'); });
+  await page.fill('#weight', '80.3');
+  await page.click('#save');
+  await page.waitForTimeout(400);
+  const toast2 = ((await page.locator('#toast').textContent().catch(() => '')) || '').trim();
+  toast2 === 'записано'
+    ? pass('правка без перезапуску — сповіщення «записано»')
+    : fail(`правка без перезапуску повторює сповіщення: «${toast2}»`);
   /* правка описки того самого дня — слово лишається, але не з'являється вдруге після перезапуску */
   await page.reload({ waitUntil: 'networkidle' });
   ((await done.textContent()) || '').trim() === 'записано'
@@ -796,7 +806,7 @@ async function checkWarmReturn(browser, url, scheme) {
     ? pass('повторне збереження того самого дня — без слова') : fail('слово повторюється того самого дня');
   await ctx.close();
 
-  for (const n of [1, 9]) {
+  for (const n of [1, 2, 9]) {
     ({ ctx, done, text } = await run(n));
     text === 'записано' ? pass(`перерва ${n} дн. — звичайне «записано»`) : fail(`перерва ${n} дн.: «${text}»`);
     await ctx.close();
