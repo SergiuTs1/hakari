@@ -186,8 +186,12 @@ def analyze(payload, end=None):
     series = [p for p in build_series(daily, end) if p['date'] <= e_iso]
     quarter = [p for p in series if p['date'] >= s_iso]
 
+    q_weighins = sum(1 for p in quarter if p['weight'] is not None)
     weight = None
-    if quarter:
+    # Ряд тягнеться до end і в дні без зважування несе старий тренд. Квартал
+    # без жодного зважування дав би «X → X кг (+0.0)», що читається як
+    # справжній результат (B-029), — тому тренд лише за наявності зважувань.
+    if q_weighins:
         # точка відліку — останній тренд до кварталу, якщо він є: тоді зміна
         # за квартал включає й перший його день, як «місяць тому → зараз»
         before = at_or_before(series, iso(start - timedelta(days=1)))
@@ -230,20 +234,26 @@ def analyze(payload, end=None):
     fat_all = [p for p in build_fat_series(weekly, profile) if p['date'] <= e_iso]
     fat_q = [p for p in fat_all if p['date'] >= s_iso]
     fat = None
-    if fat_q:
+    if fat_q:  # без обмірів у кварталі — тренду жиру немає, як і ваги (B-029)
         first = at_or_before(fat_all, iso(start - timedelta(days=1))) or fat_q[0]
         last = fat_q[-1]
         fat = {'from': first['trend'], 'from_date': first['date'],
                'to': last['trend'], 'to_date': last['date'],
                'change': last['trend'] - first['trend'], 'measures': len(fat_q)}
 
+    in_quarter = any(isinstance(r, dict) and isinstance(r.get('date'), str)
+                     and s_iso <= r['date'] <= e_iso for r in [*daily, *weekly])
     return {
         'start': s_iso, 'end': e_iso,
-        'weighins': sum(1 for p in quarter if p['weight'] is not None),
+        'empty': not in_quarter,
+        'weighins': q_weighins,
         'weight': weight, 'fat': fat, 'months': months,
+        'fat_earlier': bool(fat_all) and not fat,
+        # «бракує» — лише коли формулі справді бракує даних; обміри, що є,
+        # але до кварталу, — не брак, а «обмірів за квартал немає»
         'fat_missing': None if fat or not weekly else
                        ('зріст і стать у профілі' if not (profile.get('sex') and num(profile.get('height')))
-                        else 'повних обмірів'),
+                        else None if fat_all else 'повних обмірів'),
     }
 
 
@@ -259,6 +269,10 @@ def signed(v, digits):
 
 def report(r):
     lines = [f'hakari · квартал {short(r["start"])} — {short(r["end"])}', '']
+    if r.get('empty'):
+        # Жодного запису за квартал — один рядок, без нулів і без тренду (B-029)
+        lines.append('у цьому кварталі записів немає')
+        return '\n'.join(lines)
     lines.append(f'днів зі зважуванням   {r["weighins"]}')
     w = r['weight']
     if w:
@@ -271,6 +285,8 @@ def report(r):
                      f'обмірів {f["measures"]})')
     elif r['fat_missing']:
         lines.append(f'тренд жиру            для формули бракує: {r["fat_missing"]}')
+    elif r.get('fat_earlier'):
+        lines.append('тренд жиру            обмірів за квартал немає')
     if r['months']:
         lines += ['', 'по місяцях (тренд ваги)']
         for m in r['months']:

@@ -163,3 +163,35 @@ test('analyze.py: --end пізніше за останні дані — міся
   near(nov.per_week, plain.per_week, 'темп листопада');
   assert.match(run(b, '--end', '2026-12-31').stdout, /листопад до 27 /);
 });
+
+test('analyze.py: квартал без записів — один рядок, без тренду (B-029)', () => {
+  const b = fakeBackup();
+  // останні дані — 27 листопада; квартал до кінця березня їх не містить
+  const out = JSON.parse(run(b, '--json', '--end', '2027-03-31').stdout);
+  assert.equal(out.empty, true);
+  assert.equal(out.weighins, 0);
+  assert.equal(out.weight, null, 'тренду ваги без зважувань немає');
+  assert.equal(out.fat, null, 'тренду жиру без обмірів немає');
+  assert.deepEqual(out.months, []);
+  const text = run(b, '--end', '2027-03-31').stdout;
+  assert.match(text, /у цьому кварталі записів немає/);
+  for (const bad of ['тренд ваги', 'тренд жиру', '+0.0', 'днів зі зважуванням', 'бракує']) {
+    assert.ok(!text.includes(bad), `у звіті порожнього кварталу «${bad}»`);
+  }
+
+  // у кварталі лише обмір, без зважувань: тренд ваги — «немає», а не X → X
+  const m = fakeBackup();
+  m.weekly.push({ date: '2027-02-01', neck: 41, waist: 92 });
+  const mo = JSON.parse(run(m, '--json', '--end', '2027-03-31').stdout);
+  assert.equal(mo.empty, false);
+  assert.equal(mo.weight, null);
+  assert.equal(mo.fat.measures, 1);
+  assert.match(run(m, '--end', '2027-03-31').stdout, /тренд ваги +зважувань за квартал немає/);
+
+  // у кварталі лише зважування: обміри є раніше — не «бракує», а «немає за квартал»
+  const w = fakeBackup();
+  w.daily.push({ date: '2027-02-01', weight: 85 });
+  const wt = run(w, '--end', '2027-03-31').stdout;
+  assert.match(wt, /тренд жиру +обмірів за квартал немає/);
+  assert.ok(!wt.includes('бракує'));
+});
