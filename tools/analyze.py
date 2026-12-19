@@ -249,6 +249,9 @@ def analyze(payload, end=None):
         'weighins': q_weighins,
         'weight': weight, 'fat': fat, 'months': months,
         'fat_earlier': bool(fat_all) and not fat,
+        # обмір у кварталі є, але неповний (лише талія) — не «обмірів немає» (B-030)
+        'fat_partial': not fat and any(isinstance(r, dict) and isinstance(r.get('date'), str)
+                                       and s_iso <= r['date'] <= e_iso for r in weekly),
         # «бракує» — лише коли формулі справді бракує даних; обміри, що є,
         # але до кварталу, — не брак, а «обмірів за квартал немає»
         'fat_missing': None if fat or not weekly else
@@ -263,6 +266,10 @@ def short(day):
 
 
 def signed(v, digits):
+    """Зміна зі знаком; нуль після округлення — без знака (B-030): «−0.0 кг»
+    читається як рух, якого не було."""
+    if round(v, digits) == 0:
+        return f'{0:.{digits}f}'
     s = f'{v:+.{digits}f}'
     return s.replace('-', '−') if v < 0 else s
 
@@ -286,7 +293,8 @@ def report(r):
     elif r['fat_missing']:
         lines.append(f'тренд жиру            для формули бракує: {r["fat_missing"]}')
     elif r.get('fat_earlier'):
-        lines.append('тренд жиру            обмірів за квартал немає')
+        lines.append('тренд жиру            ' + ('повних обмірів за квартал немає' if r.get('fat_partial')
+                                                 else 'обмірів за квартал немає'))
     if r['months']:
         lines += ['', 'по місяцях (тренд ваги)']
         for m in r['months']:
