@@ -195,3 +195,31 @@ test('analyze.py: квартал без записів — один рядок, 
   assert.match(wt, /тренд жиру +обмірів за квартал немає/);
   assert.ok(!wt.includes('бракує'));
 });
+
+test('analyze.py: неповний обмір у кварталі й нуль без знака (B-030)', () => {
+  // у кварталі лише неповний обмір (тільки талія), повні були раніше
+  const b = fakeBackup();
+  b.daily.push({ date: '2027-02-01', weight: 85 });
+  b.weekly.push({ date: '2027-02-01', waist: 92 });
+  const out = JSON.parse(run(b, '--json', '--end', '2027-03-31').stdout);
+  assert.equal(out.fat, null);
+  assert.equal(out.fat_partial, true);
+  const text = run(b, '--end', '2027-03-31').stdout;
+  assert.match(text, /тренд жиру +повних обмірів за квартал немає/);
+  assert.ok(!text.includes('бракує'));
+
+  // зміна, що округлюється до нуля, — «0.0» без знака, і «−0.0», і «+0.0»
+  const flat = {
+    app: 'hakari', version: 3, profile: {}, photos: [], weekly: [],
+    daily: [{ date: '2026-10-01', weight: 80 }, { date: '2026-10-10', weight: 79.6 }],
+  };
+  const fo = JSON.parse(run(flat, '--json').stdout);
+  assert.ok(fo.weight.change < 0 && fo.weight.change > -0.05, `зміна ${fo.weight.change}`);
+  const ft = run(flat).stdout;
+  assert.match(ft, /\(0\.0 кг\)/);
+  assert.ok(!/[−+-]0\.0 кг/.test(ft), 'нуль зі знаком');
+  flat.daily[1].weight = 80.4;
+  const up = run(flat).stdout;
+  assert.match(up, /\(0\.0 кг\)/);
+  assert.ok(!/[−+-]0\.0 кг/.test(up), 'нуль зі знаком');
+});
