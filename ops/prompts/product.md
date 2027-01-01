@@ -6,6 +6,8 @@
 `main` (D-005), перед пушем `git pull --rebase`.
 
 ## Щовечора
+0. Якщо сьогоднішній набір уже показано (дата в `ops/IDEAS.md`), другої
+   картки того ж дня не показуй і першу не закривай: заверши мовчки.
 1. Онови `main`. Прочитай CLAUDE.md, `STATUS.md`, `ops/IDEAS.md`,
    `ops/PLAN.md`, `ops/BACKLOG.md`, `ops/CONTEXT.md`, `ops/PRACTICES.md`,
    хвіст `ops/DECISIONS.md`, фідбек у `ops/METRICS.md` і останній брифінг.
