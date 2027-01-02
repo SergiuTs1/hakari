@@ -813,6 +813,100 @@ async function checkWarmReturn(browser, url, scheme) {
   }
 }
 
+/* Талія на графіку (B-031): кнопка є лише з даними, жир без зросту не
+   з'являється, один обмір — «ще замало обмірів», довга перерва — тріщина,
+   ріст не приглушений, дані зникли — графік ваги. Усі числа вигадані. */
+async function checkWaistTrend(browser, url, scheme) {
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, colorScheme: scheme });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => fail(`помилка сторінки: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error') fail(`помилка в консолі: ${m.text()}`); });
+  await page.goto(url, { waitUntil: 'networkidle' });
+  const go = async () => {
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.click('#nav [data-screen="trend"]');
+    await page.waitForTimeout(200);
+  };
+  const btn = m => page.locator(`#metric [data-metric="${m}"]`);
+  const txt = async id => (await page.locator(`#${id}`).textContent()).trim();
+  const ok = (cond, good, bad) => cond ? pass(good) : fail(bad);
+
+  for (let i = 60; i >= 0; i--) await putRecord(page, 'daily', { date: isoAgo(i), weight: 80 });
+  await go();
+  ok(await isHidden(page.locator('#metric')), 'без обмірів перемикача графіка немає', 'перемикач видно без обмірів');
+
+  await putRecord(page, 'weekly', { date: isoAgo(56), waist: 90 });
+  await go();
+  ok(!(await isHidden(btn('waist'))) && await isHidden(btn('fat')),
+    'лише талія: кнопка «талія» є, «жир» немає', 'лише талія: кнопки перемикача не ті');
+  await btn('waist').click();
+  ok((await page.locator('#chart').textContent()).includes('ще замало обмірів'),
+    'один обмір талії — «ще замало обмірів»', 'один обмір талії: немає «ще замало обмірів»');
+
+  // перерва 28 днів, далі щотижня; талія росте: 90 → 92
+  for (const [n, waist] of [[28, 91], [21, 91], [14, 92], [7, 92]]) await putRecord(page, 'weekly', { date: isoAgo(n), waist });
+  await page.evaluate(async () => (await import('/js/db.js')).setProfile({ height: 180, sex: 'm' }));   // вигадане
+  await putRecord(page, 'weekly', { date: isoAgo(7), neck: 38, waist: 92 });
+  await go();
+  const metrics = ['kg', 'fat', 'waist'];
+  const boxes = [];
+  for (const m of metrics) boxes.push(await btn(m).boundingBox());
+  ok(boxes.every(b => b && b.x >= 0 && b.x + b.width <= 375 && Math.abs(b.y - boxes[0].y) < 1),
+    'три кнопки вміщаються в один рядок 375 px', `три кнопки не вміщаються: ${JSON.stringify(boxes)}`);
+  /* ціль дотику міряємо тим, що справді ловить дотик, а не рамкою тексту */
+  const hits = await page.evaluate(() => [...document.querySelectorAll('#metric button')].map(b => {
+    const r = b.getBoundingClientRect();
+    const own = (x, y) => document.elementFromPoint(x, y) === b;
+    const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+    const run = (dx, dy) => { let n = 0; while (n < 200 && own(cx + dx * n, cy + dy * n)) n += .5; return n; };
+    return { w: run(1, 0) + run(-1, 0), h: run(0, 1) + run(0, -1) };
+  }));
+  ok(hits.length === 3 && hits.every(h => h.w >= 44 && h.h >= 44),
+    'ціль дотику кожної кнопки ≥ 44 px', `замала ціль дотику: ${JSON.stringify(hits)}`);
+
+  await btn('waist').click();
+  ok(await btn('waist').getAttribute('aria-selected') === 'true' && await btn('kg').getAttribute('aria-selected') === 'false',
+    '«талія» позначена обраною', '«талія» не позначена обраною');
+  await page.click('#ranges [data-range="0"]');
+  const all = await page.locator('#chart .chart__raw--enso').count();
+  const gaps = await page.locator('#chart .chart__trend--gap').count();
+  ok(all === 5 && gaps === 1, 'усі обміри талії на графіку, довга перерва — одна тріщина', `точок ${all}, тріщин ${gaps}`);
+  const [start, now, total, rate] = [await txt('k-start'), await txt('k-now'), await txt('k-total'), await txt('k-rate')];
+  ok(start.startsWith('90.0 см · ') && /^9\d\.\d см$/.test(now) && /^\+\d\.\d см$/.test(total) && /^\+\d\.\d см \/ міс$/.test(rate),
+    `рядки талії в сантиметрах: ${now}, ${total}, ${rate}`, `рядки талії: «${start}», «${now}», «${total}», «${rate}»`);
+  ok(await page.locator('#k-total').getAttribute('class') === 'kv__v' && await page.locator('#k-rate').getAttribute('class') === 'kv__v'
+     && await isHidden(page.locator('#rate-note')),
+    'ріст талії без кольору й без попередження', 'ріст талії виділено');
+  const box = await page.locator('#chart').boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const probe = await page.locator('.chart__probe .chart__tick').textContent().catch(() => '');
+  ok(/ · 91\.0 см · тренд 9\d\.\d см$/.test(probe), `тап по графіку талії: ${probe}`, `підказка по тапу: «${probe}»`);
+  await page.waitForTimeout(1000);                       // лінія домальовується .9 с
+  await page.screenshot({ path: join(shots, `${scheme}-trend-waist.png`), fullPage: true });
+  await page.click('#ranges [data-range="30"]');
+  const month = await page.locator('#chart .chart__raw--enso').count();
+  ok(month === 5, '30 днів: чотири обміри у вікні й один, з якого заходить лінія', `30 днів: точок ${month}`);
+
+  await btn('fat').click();
+  ok((await txt('k-now')).endsWith('%'), '«жир» поруч із «талією» показує відсоток', '«жир» не показує відсоток');
+
+  // талію стерто всюди, поки обрана «талія»: графік ваги, перемикача немає
+  await btn('waist').click();
+  await page.evaluate(async () => {
+    const db = await import('/js/db.js');
+    for (const r of await db.weekly.all()) await db.weekly.put({ ...r, waist: null });
+  });
+  await page.click('#nav [data-screen="log"]');
+  await page.locator('#m-neck').fill('38');
+  await page.locator('#m-neck').blur();                // справжній ввід перечитує обміри з бази
+  await page.waitForTimeout(300);
+  await page.click('#nav [data-screen="trend"]');
+  ok(await isHidden(page.locator('#metric')) && (await txt('k-now')).endsWith(' кг')
+     && await btn('kg').getAttribute('aria-selected') === 'true',
+    'талія зникла — показується вага', `після зникнення талії: «${await txt('k-now')}»`);
+  await ctx.close();
+}
+
 async function waitForServer(url, ms = 10000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -910,6 +1004,7 @@ try {
     await checkGoal(browser, url, scheme);
     await checkAfterBreak(browser, url, scheme);
     await checkWarmReturn(browser, url, scheme);
+    await checkWaistTrend(browser, url, scheme);
   }
 } catch (e) {
   fail(`перевірка обірвалась: ${e.message}`);

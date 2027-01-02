@@ -371,9 +371,28 @@ export function buildFatSeries(weekly, { sex, height }, alpha = FAT_ALPHA) {
   return out;
 }
 
+/* ── тренд талії (B-031) ──────────────────────────────────────
+ *
+ * Сама стрічка, без формули: шия, зріст і стать не потрібні, тож обмір
+ * лише з талією теж рахується. α та сама, що в жиру: ритм обмірів один,
+ * і дві лінії мають відгукуватись однаково швидко.
+ * @returns {Array<{date, waist: number, trend: number}>}
+ */
+export function buildWaistSeries(weekly, alpha = FAT_ALPHA) {
+  const out = [];
+  let trend = null;
+  for (const { date, waist } of weekly) {
+    if (waist == null) continue;
+    trend = trend == null ? waist : trend + alpha * (waist - trend);
+    out.push({ date, waist, trend });
+  }
+  return out;
+}
+
 /* Темп жиру — за місяць, а не за тиждень: на тижневих точках тижневий
    темп був би шумом одного обміру. Вікно — вісім тижнів, мінімум три
-   обміри, щоб лінія мала через що проходити. */
+   обміри, щоб лінія мала через що проходити. Читає лише `trend`, тож
+   темп талії (см за місяць) рахується нею ж. */
 export function fatRatePerMonth(fat, days = 56) {
   const tail = lastWindow(fat, days);
   if (tail.length < 3) return null;

@@ -4,7 +4,7 @@ import * as db from './db.js';
 import {
   todayISO, fmtShort, fmtKg, fmtSigned, fmtPct, daysBetween, addDays,
   buildSeries, rateKgPerWeek, consistency, recentMap, daysSinceLast, marksTally, totalWeighins,
-  rateWarning, isFlatRate, fmtRate, buildFatSeries, fatRatePerMonth,
+  rateWarning, isFlatRate, fmtRate, buildFatSeries, buildWaistSeries, fatRatePerMonth,
   isRecomposition, usualWeekday, previousMeasure,
   phaseAt, withPhase, measureDrop, totalIsPassed, plateau,
   withHoldBreak, holdUntil, dueReturn, goalPct, goalReached, jumpAfterBreak, warmReturn, cutSince,
@@ -20,7 +20,7 @@ const $ = id => document.getElementById(id);
 
 /* Версія коду. Піднімати разом з CACHE у sw.js — показується внизу «записи»,
    щоб з телефону було видно, що саме зараз працює. */
-const VERSION = 44;
+const VERSION = 45;
 
 /* Тепле слово на першому зважуванні після короткої перерви (B-027). */
 const WARM_WORD = 'добре, що ти тут';
@@ -37,7 +37,7 @@ const state = {
   range: 30,
   breakNote: null,   // дата, коли записано стрибок після перерви (B-018), тільки в пам'яті
   warmDay: null,     // дата, коли перше зважування після 3–6 днів дало тепле слово (B-027), тільки в пам'яті
-  metric: 'kg',          // що на графіку «тренд»: 'kg' або 'fat'
+  metric: 'kg',          // обране на «тренд»: 'kg', 'fat' або 'waist'; без даних показуємо вагу
   compareMode: false,
   monthPhotos: null,    // id пари фото «місяць тому → зараз» (B-007)
   plateauPhotos: null,  // id пари фото «початок плато → зараз» (B-010)
@@ -519,9 +519,8 @@ function bindTrend() {
   $('metric').addEventListener('click', e => {
     const btn = e.target.closest('button[data-metric]');
     if (!btn) return;
-    for (const b of $('metric').children) b.setAttribute('aria-selected', String(b === btn));
     state.metric = btn.dataset.metric;
-    renderTrend();
+    renderTrend();                       // вона ж позначає обрану кнопку
     playChart($('chart'));
   });
 }
@@ -540,10 +539,20 @@ function inRange(points) {
 
 function renderTrend() {
   const fat = buildFatSeries(state.weekly, state.profile);
-  /* Перемикач з'являється з першим обміром: до того на «жир» нема що
-     показати, а порожній графік — той самий докір, що й порожній рядок. */
-  $('metric').hidden = !fat.length;
-  if (fat.length && state.metric === 'fat') renderFatTrend(fat);
+  const waist = buildWaistSeries(state.weekly);
+  /* Перемикач з'являється з першим обміром: до того нема що показати, а
+     порожній графік — той самий докір, що й порожній рядок. З тієї ж
+     причини кожна кнопка є лише тоді, коли є її дані: талія без шиї чи
+     зросту дає «талію», але не «жир». */
+  const has = { kg: true, fat: fat.length > 0, waist: waist.length > 0 };
+  const metric = has[state.metric] ? state.metric : 'kg';
+  $('metric').hidden = !has.fat && !has.waist;
+  for (const b of $('metric').children) {
+    b.hidden = !has[b.dataset.metric];
+    b.setAttribute('aria-selected', String(b.dataset.metric === metric));
+  }
+  if (metric === 'fat') renderFatTrend(fat);
+  else if (metric === 'waist') renderWaistTrend(waist);
   else renderWeightTrend();
 
   /* рекомпозиція — на обох графіках: на вазі вона потрібна найбільше,
@@ -638,41 +647,56 @@ function renderWeightTrend() {
   }
 }
 
-/* ── тренд жиру ──
+/* ── тренд обмірів: жир і талія ──
  * Той самий графік і ті самі рядки, інші дані. Лінія йде через обміри,
  * між ними — пряма: тиждень між обмірами — це ритм, а не пропуск.
  * Золотою тріщиною стає лише проміжок, довший за MEASURE_STALE_DAYS.
- * Ні цілі, ні лінії «до 15%», ні попереджень про темп — тільки рух. */
-function renderFatTrend(fat) {
+ * Ні цілі, ні лінії «до 15%», ні попереджень про темп — тільки рух.
+ *
+ * key — поле сирого обміру, fmt — число з одиницею, unit — одиниця для
+ * «разом» і «темпу». */
+function renderMeasureTrend(points, { key, fmt, unit }) {
   const today = todayISO();
-  const pts = fat.map((p, i) => ({
-    date: p.date, raw: p.pct, trend: p.trend,
-    gap: i > 0 && daysBetween(fat[i - 1].date, p.date) >= MEASURE_STALE_DAYS,
+  const pts = points.map((p, i) => ({
+    date: p.date, raw: p[key], trend: p.trend,
+    gap: i > 0 && daysBetween(points[i - 1].date, p.date) >= MEASURE_STALE_DAYS,
   }));
-  const last = fat[fat.length - 1];
+  const last = points[points.length - 1];
   // лінія доходить до сьогодні, як і у ваги; давно не міряно — тріщиною
   if (last.date < today) {
     pts.push({ date: today, raw: null, trend: last.trend, gap: daysBetween(last.date, today) >= MEASURE_STALE_DAYS });
   }
 
   // один обмір — ще не лінія, а горизонталь до сьогодні нічого не каже
-  renderChart($('chart'), fat.length < 2 ? [] : inRange(pts),
-    { fmt: v => fmtPct(v), empty: 'ще замало обмірів', rawMark: 'enso', ...chartPhotos() });
+  renderChart($('chart'), points.length < 2 ? [] : inRange(pts),
+    { fmt, empty: 'ще замало обмірів', rawMark: 'enso', ...chartPhotos() });
 
-  const first = fat[0];
+  const first = points[0];
   const total = last.trend - first.trend;
-  const rate = fatRatePerMonth(fat);
+  const rate = fatRatePerMonth(points);
 
-  $('k-start').textContent = `${fmtPct(first.trend)} · ${fmtShort(first.date)}`;
-  $('k-now').textContent = fmtPct(last.trend);
+  $('k-start').textContent = `${fmt(first.trend)} · ${fmtShort(first.date)}`;
+  $('k-now').textContent = fmt(last.trend);
 
-  $('k-total').textContent = `${fmtSigned(total, 1)}%`;
-  $('k-total').className = 'kv__v' + (total < -0.2 ? '' : ' is-dim');
+  $('k-total').textContent = `${fmtSigned(total, 1)}${unit}`;
+  $('k-total').className = 'kv__v';
 
-  $('k-rate').textContent = rate == null ? '—' : `${fmtSigned(rate, 1)}% / міс`;
+  $('k-rate').textContent = rate == null ? '—' : `${fmtSigned(rate, 1)}${unit} / міс`;
   $('k-rate').className = 'kv__v';
 
   $('rate-note').hidden = true;
+  return total;
+}
+
+function renderFatTrend(fat) {
+  const total = renderMeasureTrend(fat, { key: 'pct', fmt: v => fmtPct(v), unit: '%' });
+  $('k-total').classList.toggle('is-dim', !(total < -0.2));
+}
+
+/* Талія (B-031): ріст не приглушується й не виділяється — на наборі він
+   нормальний, а число й так каже все. */
+function renderWaistTrend(waist) {
+  renderMeasureTrend(waist, { key: 'waist', fmt: v => `${v.toFixed(1)} см`, unit: ' см' });
 }
 
 /* ═════════════════════════  записи  ═════════════════════════ */
