@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import {
   toISO, fromISO, todayISO, addDays, daysBetween,
   ALPHA, buildSeries, rateKgPerWeek, isTooFast, lossPctPerWeek,
-  bodyFatPct, buildFatSeries, fatRatePerMonth, FAT_ALPHA,
+  bodyFatPct, buildFatSeries, buildWaistSeries, fatRatePerMonth, FAT_ALPHA,
   consistency, recentMap, marksTally, totalWeighins, usualWeekday,
   fmtSigned, FLAT_RATE_KG, isFlatRate, fmtRate,
 } from '../js/calc.js';
@@ -231,6 +231,29 @@ test('buildFatSeries: неповні обміри пропускаються, т
   near(fat[1].trend, fat[0].pct + FAT_ALPHA * (fat[1].pct - fat[0].pct), 1e-9);
   assert.deepEqual(buildFatSeries([], profile), []);
   assert.deepEqual(buildFatSeries([{ date: '2026-11-01', neck: 40, waist: 90 }], { sex: null, height: null }), []);
+});
+
+test('buildWaistSeries: лише записи з талією, тренд — EMA з α жиру, пропуск не ламає', () => {
+  const waist = buildWaistSeries([
+    { date: '2026-10-01', waist: 92 },                 // без шиї й без профілю — рахується
+    { date: '2026-10-08', neck: 40 },                  // без талії — пропуск
+    { date: '2026-10-15', neck: 40, waist: null },     // талію стерли — теж пропуск
+    { date: '2026-11-20', neck: 40, waist: 90 },       // після п'яти тижнів перерви
+    { date: '2026-11-27', waist: 91 },
+  ]);
+  assert.deepEqual(waist.map(p => p.date), ['2026-10-01', '2026-11-20', '2026-11-27']);
+  assert.deepEqual(waist.map(p => p.waist), [92, 90, 91]);
+  assert.equal(waist[0].trend, 92);
+  const t1 = 92 + FAT_ALPHA * (90 - 92);
+  near(waist[1].trend, t1, 1e-9);
+  near(waist[2].trend, t1 + FAT_ALPHA * (91 - t1), 1e-9);
+  assert.deepEqual(buildWaistSeries([]), []);
+  assert.deepEqual(buildWaistSeries([{ date: '2026-10-08', neck: 40 }]), []);
+});
+
+test('темп талії: −0.1 см на день тренду → −3 см за місяць', () => {
+  const w = ['2026-11-01', '2026-11-11', '2026-11-21'].map((date, i) => ({ date, waist: 90 - i, trend: 90 - i }));
+  near(fatRatePerMonth(w), -3, 1e-9);
 });
 
 test('fatRatePerMonth: менше трьох обмірів → null, рівний тренд → 0', () => {
